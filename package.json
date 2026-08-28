@@ -1,0 +1,22 @@
+{
+  "name": "gerador-certificados",
+  "version": "1.0.0",
+  "description": "Gerador autom\u00e1tico de certificados em PDF a partir de CSV + template",
+  "main": "src/index.js",
+  "scripts": {
+    "generate": "node src/index.js",
+    "merge": "node src/merge.js",
+    "separate": "node src/separate.js",
+    "separate-assinado": "node src/separateAssinado.js",
+    "reset": "node src/reset.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "csv-parser": "^3.2.1",
+    "pdf-lib": "^1.17.1",
+    "pdf-parse": "^2.4.5"
+  }
+}
