@@ -1,14 +1,21 @@
 {
-  "name": "gerador-certificados",
+  "name": "certificate-generator",
   "version": "1.0.0",
-  "description": "Gerador autom\u00e1tico de certificados em PDF a partir de CSV + template",
-  "main": "src/index.js",
+  "description": "Automatic PDF certificate generator from a CSV + template",
+  "main": "dist/generate.js",
   "scripts": {
-    "generate": "node src/index.js",
-    "merge": "node src/merge.js",
-    "separate": "node src/separate.js",
-    "separate-assinado": "node src/separateAssinado.js",
-    "reset": "node src/reset.js"
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "pregenerate": "npm run build",
+    "generate": "node dist/generate.js",
+    "premerge": "npm run build",
+    "merge": "node dist/merge.js",
+    "preseparate": "npm run build",
+    "separate": "node dist/separate.js",
+    "preseparate-signed": "npm run build",
+    "separate-signed": "node dist/separate.js --signed",
+    "prereset": "npm run build",
+    "reset": "node dist/reset.js"
   },
   "keywords": [],
   "author": "",
@@ -18,5 +25,9 @@
     "csv-parser": "^3.2.1",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.1",
+    "typescript": "^7.0.2"
   }
 }
