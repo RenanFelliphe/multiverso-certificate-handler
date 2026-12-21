@@ -13,7 +13,7 @@ Como sair do sistema sem estado atual para o descrito em
 | 1 | Projeto Supabase provisionado | 👤 ⬜ |
 | 2 | Infra da API (conexão, auth, permissões, auditoria) | ✅ ¹ |
 | 3 | Login no front | ✅ ¹ |
-| 4 | Cursos | ⬜ |
+| 4 | Cursos | ✅ |
 | 5 | Importação persistida | ⬜ |
 | 6 | Lotes de assinatura | ⬜ |
 | 7 | Retorno assinado (separação pelo mapa do lote) | ⬜ |
@@ -137,12 +137,17 @@ ausente/inválido → 401; usuário inativo → 403; admin em rota de owner →
   há itens de owner no menu. O limite de tentativas de login é o do
   Supabase (fase 1, passo 4).
 
-## Fase 4 — Cursos ⬜
+## Fase 4 — Cursos ✅
 
-- [ ] API: listar, criar (admin/owner), editar nome, ativar/desativar,
-      alterar `default_hours` (**owner**, auditado).
-- [ ] Front: tela "Cursos".
-- [ ] Carga inicial: criar os cursos que já aparecem nos CSVs atuais.
+- [x] API: listar, criar (admin/owner), editar nome, ativar/desativar,
+      alterar `default_hours` (**owner**, auditado) — `src/catalog/courses.ts`.
+- [x] Front: tela "Cursos" (`/cursos`, `/cursos/novo`, `/cursos/[id]`,
+      `/cursos/[id]/editar`).
+- [x] Carga inicial: `pnpm --filter backend seed` (`src/seed.ts`) cria as
+      listas e os cursos que já aparecem nos CSVs atuais; idempotente.
+
+**Testes** (`src/catalog/catalog.test.ts`): nome duplicado, carga só
+owner, filtros, curso excluído some e libera o nome, contadores. ✅
 
 ## Fase 5 — Importação persistida ⬜
 
@@ -164,6 +169,9 @@ ausente/inválido → 401; usuário inativo → 403; admin em rota de owner →
 - [ ] **Homônimos** (design §7): resolução por `name_key` + apelidos;
       pergunta quando ambíguo; "nova pessoa" cria o próximo `homonym_seq`.
 - [ ] Aluno excluído (soft delete) não é reutilizado: cria novo + aviso.
+- [ ] **Seleção de quem recebe** antes da classificação: só as linhas do
+      grupo "Recebe" seguem para a importação
+      ([cursos design §12](../cursos-alunos-dashboards/design.md)).
 - [ ] Front: a etapa "Confira os alunos" mostra a classificação e as
       decisões de carga; botão "Importar".
 

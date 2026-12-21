@@ -27,7 +27,8 @@ CSV/.xlsx importado → certificado pendente → lote de assinatura (PDF único)
 | M1 | Documentação e schema do banco | ✅ |
 | M2 | Ferramentas novas sem banco (separador e agrupador) + código compartilhado | ✅ |
 | M3 | Supabase no ar + API com login, 2FA e processamento em partes | 👤 código pronto; falta provisionar o Supabase |
-| M4–M12 | Cadastros, importação, templates, emissão oficial, consulta, editor, dashboards, configurações | ⬜ |
+| M4 | Cadastros: cursos (atributos e listas), edições e alunos | ✅ |
+| M5–M12 | Importação, templates, emissão oficial, consulta, editor, dashboards, configurações | ⬜ |
 
 Ordem completa e justificativa no [roteiro](docs/roteiro.md).
 
@@ -39,6 +40,9 @@ Ordem completa e justificativa no [roteiro](docs/roteiro.md).
   navegador. Também reconhece o bloco do Certisign (protocolo + QR Code,
   de tamanho variável) e o anexa a cada certificado.
 - **Agrupar**: junta vários PDFs na ordem escolhida.
+- **Cadastros**: cursos com atributos para análise (origem, programa e
+  área em listas gerenciadas pelo owner), edições de cada curso e alunos
+  (busca e correção de dados). Carga inicial: `pnpm --filter backend seed`.
 
 ## O que o sistema vai ser
 

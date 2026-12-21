@@ -17,8 +17,8 @@ entrega algo utilizável. Fases entre parênteses apontam para os planos:
 | M1 | Documentação e schema | B0, C0 | ✅ |
 | M2 | Ferramentas novas sem banco + base do código compartilhado | F1, F2, F3, T0 | ✅ ¹ |
 | M3 | Supabase no ar + API com login, 2FA e processamento em partes | B1 👤, B2, B3, A§1, A§3 | 👤 ² |
-| M4 | Cadastros: cursos (atributos, listas), edições, alunos | B4, C1, C2 (cadastro) | 🔜 |
-| M5 | Importação persistida (CSV e .xlsx, edições, homônimos) | B5, C2 (importação), C3 | ⬜ |
+| M4 | Cadastros: cursos (atributos, listas), edições, alunos | B4, C1, C2 (cadastro) | ✅ ³ |
+| M5 | Importação persistida (CSV e .xlsx, edições, homônimos, seleção de quem recebe) | B5, C2 (importação), C3 | 🔜 |
 | M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | ⬜ |
 | M7 | Emissão oficial: lote (com registro) e retorno assinado | B6, B7, T10 | ⬜ |
 | M8 | Consulta: páginas de curso e aluno, busca, segunda via, mesclar, excluir/restaurar | B8, C4, C5, C6, C7, A§2 | ⬜ |
@@ -44,6 +44,21 @@ provisionar o Supabase e preencher os `.env`
 ([checklist](banco-de-dados/plano-implementacao.md#fase-1--provisionar-o-supabase-)).
 Até lá a API não sobe, e a interface não passa da tela de login. Depois,
 conferir o fluxo ponta a ponta: login + 2FA, gerar, separar e agrupar.
+
+³ M4 (21/12/2026): API de listas gerenciadas (owner cria, renomeia,
+desativa; todos leem), cursos com atributos (carga padrão só owner),
+edições (criar, editar, encerrar, reabrir) e alunos (busca por nome,
+apelido ou e-mail; perfil; correção de nome, e-mail e atributos, com
+homônimo seguinte ao renomear para um nome já usado). Tudo auditado.
+Normalização dos atributos do aluno (`studentAttributes.ts`) pronta para a
+importação do M5. Carga inicial: `pnpm --filter backend seed`. Telas
+`/cursos`, `/cursos/novo`, `/cursos/[id]` (com edições),
+`/cursos/[id]/editar`, `/alunos`, `/alunos/[id]` e
+`/configuracoes/listas`, com a barra lateral do mapa de navegação.
+Ficaram para depois: exclusão/restauração (owner, C10b — com os itens
+excluídos do M12), indicadores e tabela de certificados por edição (C4,
+M8), linha do tempo e mesclagem do aluno (C5/C7, M8). Ensino técnico não
+tem nível próprio no schema: conta como médio completo.
 
 ## Por que essa ordem
 
