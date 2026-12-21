@@ -82,8 +82,11 @@ workspace do `template-engine` (ver Templates T0). `pnpm --filter
       `expires_at < now()` e marca `deleted_at` (idempotente; registra erros).
 - [ ] Tela "Histórico": filtros (ferramenta, usuário, período), baixar,
       repetir, detalhes; "expirado" quando `deleted_at` preenchido.
-- [ ] Remover o armazenamento temporário em memória atual
-      (`downloads` Map em `server.ts`).
+- [x] Remover o armazenamento temporário em memória atual
+      (`downloads` Map em `server.ts`) — feito no M3: as três ferramentas
+      rodam como trabalhos em partes (`processing_jobs`), com entradas,
+      partes e resultado em `tool-outputs/jobs/{id}/` e limpeza após 7 dias.
+      Falta aqui ligar cada trabalho concluído a um `tool_runs`.
 
 ## F5 — Predefinições ⬜
 - [x] Tabela `tool_presets` já na migration `20261221130000`.

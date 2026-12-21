@@ -11,8 +11,8 @@ Como sair do sistema sem estado atual para o descrito em
 |---|---|---|
 | 0 | Schema + tratamento de nomes | ✅ |
 | 1 | Projeto Supabase provisionado | 👤 ⬜ |
-| 2 | Infra da API (conexão, auth, permissões, auditoria) | 🔜 |
-| 3 | Login no front | ⬜ |
+| 2 | Infra da API (conexão, auth, permissões, auditoria) | ✅ ¹ |
+| 3 | Login no front | ✅ ¹ |
 | 4 | Cursos | ⬜ |
 | 5 | Importação persistida | ⬜ |
 | 6 | Lotes de assinatura | ⬜ |
@@ -20,6 +20,10 @@ Como sair do sistema sem estado atual para o descrito em
 | 8 | Consulta, download e cancelamento | ⬜ |
 | 9 | Usuários e audit log (owner) | ⬜ |
 | 10 | Deploy | ⬜ |
+
+¹ Código pronto e testado contra o schema real em Postgres em memória
+(21/12/2026); falta o teste de ponta a ponta com o Supabase de verdade,
+que depende da fase 1.
 
 ---
 
@@ -36,25 +40,43 @@ Como sair do sistema sem estado atual para o descrito em
 ## Fase 1 — Provisionar o Supabase 👤
 
 1. Criar o projeto no Supabase (região São Paulo, `sa-east-1`).
-2. Aplicar a migration: SQL Editor (colar o arquivo) **ou**
-   `supabase link` + `supabase db push`.
+2. Aplicar as **duas** migrations de `prisma/migrations/`, em ordem: SQL
+   Editor (colar cada arquivo) **ou** `supabase link` + `supabase db push`.
 3. Authentication → Providers: manter só **Email**; desligar
    "Allow new users to sign up".
-4. Criar seu usuário (Authentication → Users → Add user, "Auto Confirm")
-   e promover a owner (SQL no fim da migration).
-5. Me passar, por variável de ambiente (nunca no código/commit):
+4. Segurança do login ([arquitetura §3](../arquitetura/design.md)):
+   - Authentication → Providers → Email: senha com **mínimo de 10**
+     caracteres e **"Prevent use of leaked passwords"** ligado;
+   - Authentication → Multi-Factor: **TOTP** habilitado;
+   - Authentication → Sessions: "Time-box user sessions" = **12 h** e
+     "Inactivity timeout" = **2 h**, se o plano tiver. Os dois limites
+     também são aplicados pelo sistema: a API recusa sessões com mais de
+     12 h desde o login, e a interface encerra a sessão após 2 h sem
+     atividade;
+   - Authentication → Rate Limits: manter os limites de login.
+5. Authentication → URL Configuration: **Site URL** = endereço da
+   interface (`http://localhost:3000` por enquanto) e, em Redirect URLs,
+   `http://localhost:3000/recuperar-senha`. Sem isso o link de "esqueci a
+   senha" não volta para o sistema.
+6. Criar seu usuário (Authentication → Users → Add user, "Auto Confirm")
+   e promover a owner (SQL no fim da primeira migration). No primeiro
+   login o sistema pede o cadastro do aplicativo autenticador (2FA
+   obrigatório para owner).
+7. Preencher `backend/.env` e `frontend/.env.local` a partir dos
+   `.env.example` (nunca no código/commit):
 
 | Variável | Onde | Uso |
 |---|---|---|
-| `SUPABASE_URL` | backend e frontend | endereço do projeto |
+| `SUPABASE_URL` | backend (`NEXT_PUBLIC_SUPABASE_URL` no frontend) | endereço do projeto |
 | `SUPABASE_SERVICE_ROLE_KEY` | **só backend** | acesso total — segredo |
-| `SUPABASE_ANON_KEY` | frontend | só login |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | frontend | só login |
 | `DATABASE_URL` | **só backend** | conexão Postgres (pooler, modo transação) — segredo |
 
-**Pronto quando:** consigo conectar pela API e ler `profiles` com o seu
-usuário como owner.
+**Pronto quando:** `pnpm dev:api` sobe sem o aviso "nenhum owner ativo"
+(a API lê `profiles` na subida) e você entra pela interface com senha +
+código do autenticador.
 
-## Fase 2 — Infra da API 🔜
+## Fase 2 — Infra da API ✅
 
 **Decisão técnica — duas conexões:**
 - **`postgres` (driver SQL) com `DATABASE_URL`** para dados. Motivo:
@@ -64,39 +86,56 @@ usuário como owner.
   convidar usuários) e Storage.
 
 Tarefas:
-- [ ] `src/env.ts` — lê e valida as variáveis; falha na subida se faltar.
-- [ ] `src/db.ts` — pool `postgres` + helper `tx(fn)`.
-- [ ] `src/supabase.ts` — cliente service_role.
-- [ ] Middleware `requireAuth`: lê `Authorization: Bearer`, valida com
+- [x] `src/env.ts` — lê e valida as variáveis; falha na subida se faltar.
+- [x] `src/db.ts` — pool `postgres` + helper `tx(fn)`.
+- [x] `src/supabase.ts` — cliente service_role.
+- [x] Middleware `requireAuth`: lê `Authorization: Bearer`, valida com
       `auth.getUser(token)`, carrega `profiles`, recusa `active = false`,
       põe `req.user = { id, role, name }`.
-- [ ] `requireRole('owner')` para rotas críticas.
-- [ ] `audit(tx, user, action, entity, id, details)`.
-- [ ] Tradução de erros do banco para mensagens do usuário (violação de
+- [x] `requireRole('owner')` para rotas críticas.
+- [x] `audit(tx, user, action, entity, id, details)`.
+- [x] Tradução de erros do banco para mensagens do usuário (violação de
       `certificates_one_active_per_student_course` → "aluno já tem
       certificado ativo neste curso", erros dos triggers → mensagem do
       trigger).
-- [ ] `GET /api/me`.
-- [ ] As rotas atuais passam a exigir login.
+- [x] `GET /api/me`.
+- [x] As rotas atuais passam a exigir login.
 
-**Testes:** token ausente/inválido → 401; usuário inativo → 403; admin em
-rota de owner → 403.
+- [x] Também: `PATCH /api/me` (nome, auditado), limite de requisições por
+      usuário (`src/rateLimit.ts`), sessão com mais de 12 h → 401, regras de
+      2FA (`mfa_required` / `mfa_enroll_required`), checagem do `qpdf` e do
+      banco na subida.
+- Notas: a unicidade vigente é `certificates_one_active_per_student_edition`
+  (por edição, migration 2); as duas mensagens estão em `src/dbErrors.ts`.
+  Rotas de owner exigem `aal2`; o owner sem 2FA cadastrado é barrado em
+  todas as rotas, menos `GET /api/me`.
 
-## Fase 3 — Login no front ⬜
+**Testes** (`src/auth.test.ts`, PGlite com as migrations reais): token
+ausente/inválido → 401; usuário inativo → 403; admin em rota de owner →
+403; owner sem 2FA → 403; 2FA pendente → 403; sessão de 13 h → 401;
+`PATCH /api/me` grava no audit log; tradução de unicidade e de trigger. ✅
 
-- [ ] `@supabase/supabase-js` no front, só com `SUPABASE_ANON_KEY`.
-- [ ] Página `/login` (e-mail + senha, "esqueci a senha").
-- [ ] Sessão: redirecionar para `/login` sem sessão; renovar token.
-- [ ] `lib/api.ts` envia `Authorization: Bearer <access_token>` em toda
+## Fase 3 — Login no front ✅
+
+- [x] `@supabase/supabase-js` no front, só com `SUPABASE_ANON_KEY`.
+- [x] Página `/login` (e-mail + senha, "esqueci a senha").
+- [x] Sessão: redirecionar para `/login` sem sessão; renovar token.
+- [x] `lib/api.ts` envia `Authorization: Bearer <access_token>` em toda
       chamada; 401 → volta ao login.
-- [ ] Menu do usuário (nome, nível, sair); itens de owner ocultos para admin.
-- [ ] **Segurança** ([arquitetura §3](../arquitetura/design.md)): senha
+- [x] Menu do usuário (nome, nível, sair); itens de owner ocultos para admin.
+- [x] **Segurança** ([arquitetura §3](../arquitetura/design.md)): senha
       mínima de 10 caracteres + bloqueio de senhas vazadas; **2FA (TOTP)
       obrigatório para owner** (cadastro no primeiro login; API exige
       `aal2` nas rotas de owner), opcional para admin; sessão de 12 h e
       2 h de inatividade; limite de tentativas; confirmação digitando o
       nome em ações críticas.
-- [ ] Tela `/conta`: nome, senha, ativar/desativar 2FA (owner não desativa).
+- [x] Tela `/conta`: nome, senha, ativar/desativar 2FA (owner não desativa).
+- [x] `/login/2fa` (código ou cadastro com QR Code) e `/recuperar-senha`
+      (pedido do link e nova senha; contas com 2FA confirmam o código antes).
+- Pendente: a **confirmação digitando o nome** do item fica para as
+  primeiras ações críticas (M8 e M12), que ainda não existem. Ainda não
+  há itens de owner no menu. O limite de tentativas de login é o do
+  Supabase (fase 1, passo 4).
 
 ## Fase 4 — Cursos ⬜
 
@@ -185,8 +224,9 @@ duplicada no mesmo CSV, reimportação do mesmo CSV (nada novo criado).
 - [ ] API em container (Docker com `qpdf`) — Render, Railway ou Fly.
 - [ ] Front na Vercel com `API_URL` definida no build.
 - [ ] Variáveis de ambiente nos dois serviços; segredos só na API.
-- [ ] Remover o armazenamento temporário de downloads em memória (as
-      rotas sem banco passam a usar Storage ou continuam efêmeras, a decidir).
+- [x] Remover o armazenamento temporário de downloads em memória (M3: as
+      ferramentas passaram a rodar como trabalhos em partes, com arquivos no
+      Storage).
 
 ---
 

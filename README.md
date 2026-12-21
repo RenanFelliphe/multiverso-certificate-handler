@@ -26,7 +26,7 @@ CSV/.xlsx importado → certificado pendente → lote de assinatura (PDF único)
 | M0 | Sistema funcionando pela interface, sem banco | ✅ |
 | M1 | Documentação e schema do banco | ✅ |
 | M2 | Ferramentas novas sem banco (separador e agrupador) + código compartilhado | ✅ |
-| M3 | Supabase no ar + API com login, 2FA e processamento em partes | 🔜 |
+| M3 | Supabase no ar + API com login, 2FA e processamento em partes | 👤 código pronto; falta provisionar o Supabase |
 | M4–M12 | Cadastros, importação, templates, emissão oficial, consulta, editor, dashboards, configurações | ⬜ |
 
 Ordem completa e justificativa no [roteiro](docs/roteiro.md).
@@ -77,8 +77,9 @@ Navegador ──► Next.js (frontend/) ──/api/*──► API Node (backend/
 
 Detalhes e decisões em [arquitetura](docs/arquitetura/design.md).
 
-> Até o M3, a API ainda não usa o banco. Ela guarda os arquivos gerados em
-> memória por um tempo curto, para download.
+> Desde o M3, a API e a interface precisam do Supabase: `backend/.env` e
+> `frontend/.env.local` (veja os `.env.example` e a
+> [fase 1 do plano do banco](docs/banco-de-dados/plano-implementacao.md#fase-1--provisionar-o-supabase-)).
 
 ## Estrutura
 
@@ -88,12 +89,12 @@ Detalhes e decisões em [arquitetura](docs/arquitetura/design.md).
 | [`frontend/`](frontend/README.md) | Interface web (Next.js) |
 | `packages/page-planner/` | Planejador de páginas do separador (função pura, usada pela API e pela prévia no navegador) |
 | `packages/template-engine/` | Motor de templates (esqueleto; implementado no M6) |
-| `prisma/migrations/` | Schema do banco (SQL para o Supabase, ainda não aplicado) |
+| `prisma/migrations/` | Schema do banco (SQL para o Supabase) |
 | [`docs/`](docs/roteiro.md) | Design, planos de implementação e roteiro |
 
 ## Como rodar
 
-Pré-requisitos: Node.js 18+, pnpm 11 e o binário
+Pré-requisitos: Node.js 20.12+, pnpm 11, um projeto Supabase e o binário
 [`qpdf`](https://qpdf.sourceforge.io), usado para abrir os PDFs
 criptografados do Certisign.
 
