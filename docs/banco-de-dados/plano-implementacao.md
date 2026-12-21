@@ -10,7 +10,7 @@ Como sair do sistema sem estado atual para o descrito em
 | Fase | Entrega | Status |
 |---|---|---|
 | 0 | Schema + tratamento de nomes | ✅ |
-| 1 | Projeto Supabase provisionado | 👤 ⬜ |
+| 1 | Projeto Supabase provisionado | ✅ ² |
 | 2 | Infra da API (conexão, auth, permissões, auditoria) | ✅ ¹ |
 | 3 | Login no front | ✅ ¹ |
 | 4 | Cursos | ✅ |
@@ -25,6 +25,11 @@ Como sair do sistema sem estado atual para o descrito em
 (21/12/2026); falta o teste de ponta a ponta com o Supabase de verdade,
 que depende da fase 1.
 
+² Conferido em 21/12/2026: migrations e buckets aplicados, cadastro
+aberto desligado, só Email, owner ativo com 2FA. Os ajustes do passo 4
+que só aparecem no painel (senha, senhas vazadas, sessões) não foram
+conferidos daqui.
+
 ---
 
 ## Fase 0 — Base ✅
@@ -37,7 +42,7 @@ que depende da fase 1.
 - [x] `backend/src/nameNormalizer.ts` (`nameKey`, `formatPersonName`,
       `courseKey`) + 11 testes (`npm test`).
 
-## Fase 1 — Provisionar o Supabase 👤
+## Fase 1 — Provisionar o Supabase ✅
 
 1. Criar o projeto no Supabase (região São Paulo, `sa-east-1`).
 2. Aplicar as **duas** migrations de `prisma/migrations/`, em ordem: SQL

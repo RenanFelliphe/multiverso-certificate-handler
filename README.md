@@ -26,7 +26,7 @@ CSV/.xlsx importado → certificado pendente → lote de assinatura (PDF único)
 | M0 | Sistema funcionando pela interface, sem banco | ✅ |
 | M1 | Documentação e schema do banco | ✅ |
 | M2 | Ferramentas novas sem banco (separador e agrupador) + código compartilhado | ✅ |
-| M3 | Supabase no ar + API com login, 2FA e processamento em partes | 👤 código pronto; falta provisionar o Supabase |
+| M3 | Supabase no ar + API com login, 2FA e processamento em partes | ✅ |
 | M4 | Cadastros: cursos (atributos e listas), edições e alunos | ✅ |
 | M5–M12 | Importação, templates, emissão oficial, consulta, editor, dashboards, configurações | ⬜ |
 

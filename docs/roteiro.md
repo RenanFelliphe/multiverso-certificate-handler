@@ -16,7 +16,7 @@ entrega algo utilizável. Fases entre parênteses apontam para os planos:
 | M0 | Sistema funcionando pela interface, sem banco | — | ✅ |
 | M1 | Documentação e schema | B0, C0 | ✅ |
 | M2 | Ferramentas novas sem banco + base do código compartilhado | F1, F2, F3, T0 | ✅ ¹ |
-| M3 | Supabase no ar + API com login, 2FA e processamento em partes | B1 👤, B2, B3, A§1, A§3 | 👤 ² |
+| M3 | Supabase no ar + API com login, 2FA e processamento em partes | B1, B2, B3, A§1, A§3 | ✅ ² |
 | M4 | Cadastros: cursos (atributos, listas), edições, alunos | B4, C1, C2 (cadastro) | ✅ ³ |
 | M5 | Importação persistida (CSV e .xlsx, edições, homônimos, seleção de quem recebe) | B5, C2 (importação), C3 | 🔜 |
 | M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | ⬜ |
@@ -39,11 +39,14 @@ Supabase validado a cada requisição, usuário desativado barrado, sessão de
 auditoria e tradução de erros do banco. Front com `/login`, `/login/2fa`,
 `/recuperar-senha`, `/conta`, saída após 2 h sem atividade. Gerar, separar
 e agrupar rodam **em partes**, com progresso e retomada. Os testes rodam
-sobre as migrations reais em Postgres em memória. **Falta a B1 (👤):**
-provisionar o Supabase e preencher os `.env`
-([checklist](banco-de-dados/plano-implementacao.md#fase-1--provisionar-o-supabase-)).
-Até lá a API não sobe, e a interface não passa da tela de login. Depois,
-conferir o fluxo ponta a ponta: login + 2FA, gerar, separar e agrupar.
+sobre as migrations reais em Postgres em memória. **B1 feita**
+(conferido em 21/12/2026): as duas migrations e os buckets
+`certificates`/`tool-outputs` no Supabase, cadastro aberto desligado,
+só o provedor Email, `.env` dos dois lados preenchidos e o owner ativo
+com 2FA cadastrado (login + 2FA passou pela interface). **Falta conferir**
+gerar, separar e agrupar contra o Storage real (nenhum trabalho rodou
+ainda) e os ajustes do Auth que só aparecem no painel (senha mínima de 10,
+senhas vazadas, limites de sessão).
 
 ³ M4 (21/12/2026): API de listas gerenciadas (owner cria, renomeia,
 desativa; todos leem), cursos com atributos (carga padrão só owner),
