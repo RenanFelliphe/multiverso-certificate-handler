@@ -9,16 +9,17 @@
 // Plain mode (default): each output file contains only the certificate
 // page.
 //
-// Signed mode (--signed): each output file also receives the last two
-// pages of the source PDF (signature protocol + QR Code from the
-// Certisign Signature Portal), which apply to the whole document and
-// don't change from student to student. This is the file produced when
-// the merged PDF has been through the signature portal.
+// Signed mode (--signed): each output file also receives the Certisign
+// block at the end of the source PDF (signature protocol + QR Code),
+// which applies to the whole document and doesn't change from student to
+// student. The block's size varies with the number of signatures: it
+// goes from the first page containing "PROTOCOLO DE ASSINATURA" to the
+// last page (detectCertisignTail, in @certificados/page-planner).
 //
 // These two modes used to be separate scripts (`separate.js` and
 // `separateAssinado.js`) that were ~90% identical; they're unified here
 // behind a single flag since the only real difference is whether the
-// two fixed trailing pages get attached to each output file.
+// trailing Certisign block gets attached to each output file.
 //
 // Usage:
 //   node dist/separate.js --input=<path.pdf> [--output=<folder>] [--signed]
@@ -27,7 +28,8 @@
 import fs from 'fs';
 import path from 'path';
 import config from './config';
-import { readCertificates } from './certificateReader';
+import { detectCertisignTail } from '@certificados/page-planner';
+import { entriesFromTexts, readPageTexts } from './certificateReader';
 import { resolveFileNames, savePages } from './certificateWriter';
 import { prepareDecryptedInput } from './pdfDecrypt';
 import { parseArgs, FlagSpec } from './cliArgs';
@@ -37,7 +39,6 @@ const DEFAULT_OUTPUT_DIR = {
   plain: path.join(config.paths.outputDir, 'separate'),
   signed: path.join(config.paths.outputDir, 'separate-signed'),
 };
-const TRAILING_FIXED_PAGES = 2; // protocol + QR Code (signed mode only)
 
 const CLI_SPEC: FlagSpec[] = [
   { name: 'input', type: 'value' },
@@ -148,34 +149,34 @@ export async function run(): Promise<SeparateResult> {
 
   try {
     console.log(`Reading certificates from: ${inputPath}`);
-    const certificates = await readCertificates(decryptedPath);
+    const texts = await readPageTexts(fs.readFileSync(decryptedPath), inputPath);
+    const certificates = entriesFromTexts(texts);
     const totalPages = certificates.length;
     console.log(`Pages found: ${totalPages}`);
 
     let certificatePages: CertificateEntry[] = certificates;
-    let protocolIndex: number | null = null;
-    let qrCodeIndex: number | null = null;
+    const trailing: number[] = [];
 
     if (signed) {
-      if (totalPages < TRAILING_FIXED_PAGES + 1) {
+      const tail = detectCertisignTail(texts);
+      if (!tail) {
         throw new Error(
-          `PDF needs at least ${TRAILING_FIXED_PAGES + 1} pages ` +
-            `(at least 1 certificate + protocol + QR Code) — found ${totalPages}.`
+          'Certisign block not found: no page contains "PROTOCOLO DE ASSINATURA". ' +
+            'If the PDF was not signed yet, run separate without --signed.'
         );
       }
+      if (tail.from < 2) {
+        throw new Error('the PDF has no certificate pages before the Certisign block.');
+      }
+      for (let page = tail.from; page <= tail.to; page += 1) trailing.push(page - 1);
 
-      protocolIndex = totalPages - 2;
-      qrCodeIndex = totalPages - 1;
-
-      // Only the certificate pages (everything except the last two) go
-      // into name resolution — the protocol/QR Code pages aren't
-      // certificates and shouldn't compete for a file name or count as
-      // an extraction failure.
-      certificatePages = certificates.filter((cert) => cert.index < (protocolIndex as number));
+      // Only the certificate pages (everything before the block) go into
+      // name resolution — the protocol/QR Code pages aren't certificates
+      // and shouldn't compete for a file name or count as a failure.
+      certificatePages = certificates.filter((cert) => cert.index < tail.from - 1);
 
       console.log(
-        `Fixed pages attached to every file: protocol (page ${protocolIndex + 1}), ` +
-          `QR Code (page ${qrCodeIndex + 1})`
+        `Certisign block attached to every file: pages ${tail.from}-${tail.to} (${trailing.length} pages)`
       );
     }
 
@@ -196,7 +197,7 @@ export async function run(): Promise<SeparateResult> {
       }
 
       const outputPath = path.join(outputDir, cert.outputPath);
-      const pageIndices = signed ? [cert.index, protocolIndex as number, qrCodeIndex as number] : [cert.index];
+      const pageIndices = [cert.index, ...trailing];
       try {
         await savePages(decryptedPath, pageIndices, outputPath);
         successes.push({ page: cert.index + 1, path: outputPath });
@@ -209,7 +210,7 @@ export async function run(): Promise<SeparateResult> {
 
     console.log('\n===== Summary =====');
     console.log(`Total certificate pages processed      : ${resolved.length}`);
-    console.log(`Certificates generated successfully${signed ? ' (3 pages each)' : ''}    : ${successes.length}`);
+    console.log(`Certificates generated successfully${signed ? ` (${1 + trailing.length} pages each)` : ''}    : ${successes.length}`);
     console.log(`Failures                               : ${failures.length}`);
 
     if (failures.length > 0) {
