@@ -13,11 +13,13 @@ pronta.
 
 ## 1. Instalação
 
-Pré-requisito: Node.js 18 ou superior.
+Pré-requisitos: Node.js 18 ou superior e pnpm. Este projeto faz parte do
+workspace pnpm da raiz do repositório (com `frontend/` e `packages/*`):
+instale tudo de uma vez, **na raiz**:
 
 ```bash
-cd certificate-generator
-npm install
+pnpm install
+pnpm build:packages   # compila os pacotes compartilhados (packages/*) usados pela API
 ```
 
 Isso instala as dependências do projeto: `pdf-lib` (desenho e recorte do
@@ -53,10 +55,10 @@ não é preciso lembrar de compilar manualmente.
 
 ```bash
 # roda a checagem de tipos sem gerar arquivos (útil em CI ou antes de commitar)
-npm run typecheck
+pnpm typecheck
 
 # compila manualmente (gera/atualiza dist/), se quiser rodar node dist/*.js direto
-npm run build
+pnpm build
 ```
 
 ---
@@ -70,7 +72,7 @@ certificate-generator/
 │   ├── fonts/                # Fontes .ttf (regular e negrito)
 │   └── template/              # template.pdf (e template.png, plano B)
 ├── output/                    # resultados gerados, ignorados pelo Git
-├── dist/                       # JS compilado a partir de src/, ignorado pelo Git (gerado por `npm run build`)
+├── dist/                       # JS compilado a partir de src/, ignorado pelo Git (gerado por `pnpm build`)
 ├── src/
 │   ├── types.ts                 # tipos compartilhados (Student, CertificateEntry, etc.)
 │   ├── config.ts               # posições, textos, caminhos — editar aqui, não no código
@@ -99,29 +101,26 @@ certificate-generator/
 
 ### Quantos certificados gerar
 
-O npm não reconhece `npm generate` diretamente (só reconhece `npm start`,
-`npm test` etc.) — scripts personalizados sempre precisam de `npm run`.
-Duas sintaxes funcionam igualmente bem:
+Os comandos abaixo rodam dentro de `backend/` (ou, da raiz, com
+`pnpm --filter backend <comando>`). Os argumentos vão direto para o script:
 
 ```bash
 # gera N certificados (os N primeiros alunos válidos da tabela, na ordem do arquivo)
-npm run generate --count=5
-# ou, com "--" antes da flag:
-npm run generate -- --count 5
+pnpm generate --count=5
+# ou:
+pnpm generate --count 5
 
 # gera todos os certificados do CSV
-npm run generate --all
-# ou:
-npm run generate -- --all
+pnpm generate --all
 
 # gera os certificados selecionados em um único PDF, um por página
-npm run generate -- --all --as-one
+pnpm generate --all --as-one
 
 # quando houver mais de uma tabela em data/, escolha pelo nome do arquivo
-npm run generate -- --table=turma-agosto.csv --all
+pnpm generate --table=turma-agosto.csv --all
 
 # sem informar nada: atalho para --count 1 (gera só o primeiro, útil pra testar)
-npm run generate
+pnpm generate
 ```
 
 **Validações:**
@@ -239,15 +238,15 @@ execução.
 ## 6. Execução completa
 
 1. Confirme que a tabela escolhida em `data/` é a lista final e definitiva de aprovados.
-2. Rode uma amostra pequena primeiro, ex. `npm run generate --count=5`, e confira os PDFs.
-3. Rode `npm run generate --all` para gerar todos.
+2. Rode uma amostra pequena primeiro, ex. `pnpm generate --count=5`, e confira os PDFs.
+3. Rode `pnpm generate --all` para gerar todos.
 4. Confira o resumo impresso no final: total processado, sucessos, falhas.
 5. Abra uma amostra aleatória dos PDFs em `output/generate/` para checagem visual
    final (nome, curso, carga horária e data corretos; texto não sobreposto).
 6. Se houver falhas no resumo, corrija a causa (campo no CSV, nome/curso
-   muito longos, etc.) e rode `npm run generate --all` novamente — os PDFs
+   muito longos, etc.) e rode `pnpm generate --all` novamente — os PDFs
    de quem já deu certo recebem um sufixo `(2)` em vez de serem
-   sobrescritos, então, se quiser reprocessar do zero, rode `npm run reset`
+   sobrescritos, então, se quiser reprocessar do zero, rode `pnpm reset`
    (ou apague a pasta `output/` manualmente) antes de rodar de novo.
 
 Esse fluxo foi validado com um lote sintético de 212 alunos (nomes variados,
@@ -294,7 +293,7 @@ copiá-la para o arquivo de saída.
 ### `separate` — recorta só o certificado
 
 ```bash
-npm run separate -- --input=<caminho-do-pdf-unificado> [--output=<pasta>]
+pnpm separate --input=<caminho-do-pdf-unificado> [--output=<pasta>]
 ```
 
 - `--input` (obrigatório): o PDF unificado (ex.: já assinado pelo
@@ -305,7 +304,7 @@ npm run separate -- --input=<caminho-do-pdf-unificado> [--output=<pasta>]
 ### `merge` — unifica certificados separados
 
 ```bash
-npm run merge -- --input=<pasta-com-pdfs> [--output=<arquivo.pdf>]
+pnpm merge --input=<pasta-com-pdfs> [--output=<arquivo.pdf>]
 ```
 
 - `--input` (obrigatório): pasta com os PDFs separados; subpastas também são
@@ -318,20 +317,20 @@ npm run merge -- --input=<pasta-com-pdfs> [--output=<arquivo.pdf>]
 ### `separate --signed` — recorta o certificado + anexa protocolo e QR Code
 
 ```bash
-npm run separate-signed -- --input=<caminho-do-pdf-assinado> [--output=<pasta>]
+pnpm separate-signed --input=<caminho-do-pdf-assinado> [--output=<pasta>]
 ```
 
 - Mesmos parâmetros de `separate`, com a flag `--signed` ativada (o script
   `separate-signed` do `package.json` já inclui essa flag). Padrão de
   saída: `output/separate-signed/`.
 - Use este modo (em vez do `separate` simples) quando o PDF de entrada for
-  o arquivo **já assinado** pelo Certisign, que tem duas páginas fixas no
-  final (protocolo de assinatura e QR Code de verificação, comuns ao
-  documento inteiro). Cada arquivo gerado sai com **3 páginas**: o
-  certificado do aluno + essas duas páginas fixas, anexadas em todos os
-  arquivos.
-- Exige um PDF com no mínimo 3 páginas (1 certificado + protocolo + QR
-  Code).
+  o arquivo **já assinado** pelo Certisign, que termina com o **bloco do
+  Certisign** (protocolo de assinatura + QR Code de verificação, comuns ao
+  documento inteiro). Cada arquivo gerado sai com o certificado do aluno +
+  esse bloco, anexado em todos os arquivos.
+- O bloco tem **tamanho variável** (cresce com o número de assinaturas) e é
+  detectado pelo texto: da primeira página com "PROTOCOLO DE ASSINATURA"
+  até o fim. Sem esse texto, o comando para com uma mensagem clara.
 
 ### Nomenclatura e duplicatas
 
@@ -372,7 +371,45 @@ fazendo upload do arquivo.**
 
 ---
 
-## 8. Solução de problemas
+## 8. Interface web (API HTTP)
+
+Além dos comandos de terminal, o fluxo completo pode ser feito pela
+interface web (pasta `frontend/` do repositório). A interface conversa
+com uma API HTTP deste projeto (`src/server.ts`), que reaproveita os
+mesmos módulos de geração/leitura/recorte de PDF.
+
+```bash
+# na raiz do repositório:
+pnpm dev:api         # compila os pacotes e sobe a API em http://localhost:4000
+pnpm dev:web         # em outro terminal: interface em http://localhost:3000
+```
+
+A API trabalha **em memória**: nada é gravado em `output/`. Os arquivos
+gerados ficam disponíveis para download por um tempo limitado
+(`DOWNLOAD_TTL_MINUTES`, padrão 60) e somem quando a API reinicia — é
+um armazenamento provisório até o projeto ter banco de dados/armazenamento
+de arquivos. `qpdf` continua sendo necessário para separar PDFs assinados
+e para unir PDFs.
+
+| Variável de ambiente | Padrão | Uso |
+|---|---|---|
+| `PORT` | `4000` | Porta da API |
+| `MAX_UPLOAD_MB` | `200` | Tamanho máximo de cada arquivo enviado |
+| `DOWNLOAD_TTL_MINUTES` | `60` | Por quanto tempo um arquivo gerado fica disponível |
+
+| Rota | O que faz |
+|---|---|
+| `POST /api/csv/analyze` (multipart `file`) | Lê o CSV e devolve os alunos, linhas descartadas e alunos cujo texto não cabe no certificado |
+| `POST /api/certificates/preview` (JSON `{ student }`) | Devolve o PDF de um certificado, para prévia |
+| `POST /api/certificates/generate` (JSON `{ students, format: "merged" \| "zip" }`) | Gera os certificados; devolve o resumo + link de download |
+| `POST /api/tools/split` (multipart `file`, `config` JSON) | Separador: divide qualquer PDF conforme a configuração (papel de cada página, modo, saída, nomes — tipos em `packages/page-planner`); devolve a lista de arquivos, avisos e o link do ZIP/PDF |
+| `POST /api/tools/merge` (multipart `files`, `order` JSON, `fileName`) | Agrupador: une os PDFs na ordem de `order` (índices dos arquivos enviados; repetir = duplicar) |
+| `GET /api/downloads/:id` | Baixa um arquivo gerado |
+
+CSVs salvos pelo Excel em Windows-1252 (em vez de UTF-8) são detectados
+e lidos corretamente pela API.
+
+## 9. Solução de problemas
 
 | Sintoma | Causa provável |
 |---|---|
@@ -380,18 +417,17 @@ fazendo upload do arquivo.**
 | `there is more than one CSV table` | Informe `--table=<nome-do-arquivo.csv>` no comando `generate` |
 | `table not found` | Confira o nome do arquivo `.csv` disponível em `data/` |
 | Linha descartada: `missing required field` | `name` ou `course` vazio naquela linha do CSV |
-| Linha descartada: `unrecognized date format` | Coluna de data não está no formato `M/D/AA HH:MM:SS` |
-| Falha: `certificate paragraph ended up with N lines (max 5)` | Nome + curso desse aluno são longos demais para a área reservada — ver seção 6 |
+| Linha descartada: `formato de data não reconhecido` | Coluna de data não está no formato `M/D/AA HH:MM:SS` |
+| Falha: `o parágrafo do certificado ficou com N linhas (máximo 5)` | Nome + curso desse aluno são longos demais para a área reservada — ver seção 6 |
 | Falha: `ENOENT ... template.pdf` | `design/template/template.pdf` não existe ou `paths.template` está errado |
 | Acentos quebrados no PDF | Confirme que o CSV está salvo em UTF-8 |
-| `Unknown command: "generate"` | Faltou o `run`: use `npm run generate ...`, não `npm generate ...` |
 | Erro: `Cannot use --count and --all at the same time` | Use só uma das duas flags por execução |
 | Erro: `Invalid count: "..."` | `--count` precisa ser um número inteiro maior que zero |
 | Pergunta `Generate all N?` não aparece / trava | Certifique-se de rodar num terminal interativo (não em um script sem stdin) |
 | `separate`: `--input=<path.pdf> is required` | Rode com `--input=<caminho>` apontando para o PDF unificado |
 | `separate`: `input PDF file not found` / `is not a valid PDF` | O caminho em `--input` não é um PDF de verdade (ex.: arquivo renomeado) ou está corrompido |
 | `separate`: `--output points to a file that already exists, not a folder` | Aponte `--output` para uma pasta (ela é criada automaticamente se não existir), não para um arquivo |
-| `separate --signed`: `PDF needs at least 3 pages` | O PDF de entrada precisa ter certificado(s) + protocolo + QR Code; se ainda não foi assinado no Certisign, use `separate` sem `--signed` |
+| `separate --signed`: `Certisign block not found` | Nenhuma página com "PROTOCOLO DE ASSINATURA": se o PDF ainda não foi assinado no Certisign, use `separate` sem `--signed` |
 | `separate`: `'qpdf' command not found on the system` | Instale o binário `qpdf` (não é pacote npm) — ver seção 1 |
 | Certificados gerados por `separate` abrem em branco / erro de stream corrompido | Sintoma do bug corrigido na Etapa 7 — confirme que está usando a versão atual do código (com `src/pdfDecrypt.ts`) e que `qpdf` está instalado |
 | Página reportada como falha no resumo do `separate` | O texto dessa página não bateu com `paragraph.template` (ex.: página de protocolo/QR incluída sem querer no meio dos certificados, ou certificado fora do padrão) — revisar manualmente |
