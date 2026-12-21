@@ -1,26 +1,60 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Rio Pomba Valley visual identity, sampled from the certificate template
+ * (backend/design/template): leaf greens of the mountains, the teal of the
+ * river and of the "VALLEY" lettering, and the grey of "RIO POMBA".
+ */
+@theme {
+  /* River teal — primary actions, focus, links */
+  --color-brand-50: #eef9f7;
+  --color-brand-100: #d5f0ec;
+  --color-brand-200: #ade1da;
+  --color-brand-300: #7dcec4;
+  --color-brand-400: #45bbb1;
+  --color-brand-500: #2fa39a;
+  --color-brand-600: #22857e;
+  --color-brand-700: #1d6b66;
+  --color-brand-800: #1b5653;
+  --color-brand-900: #183f3d;
+
+  /* Mountain greens — accents, success, illustration */
+  --color-leaf-50: #f4f9ec;
+  --color-leaf-100: #e6f2d4;
+  --color-leaf-200: #c4de8b;
+  --color-leaf-300: #a5d27e;
+  --color-leaf-400: #80c96b;
+  --color-leaf-500: #5fae4c;
+  --color-leaf-600: #488c39;
+  --color-leaf-700: #3a6e2f;
+
+  /* Lettering grey — text */
+  --color-ink-50: #f7f8f6;
+  --color-ink-100: #eceeeb;
+  --color-ink-200: #dcdfda;
+  --color-ink-300: #c2c5c0;
+  --color-ink-400: #9a9c9b;
+  --color-ink-500: #79797b;
+  --color-ink-600: #5f6062;
+  --color-ink-700: #48494c;
+  --color-ink-800: #333436;
+  --color-ink-900: #232426;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-baskerville), ui-serif, Georgia, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--color-ink-50);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--color-ink-800);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--color-brand-200);
 }

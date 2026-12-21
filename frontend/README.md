@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Certificados Multiverso — interface web
 
-## Getting Started
+Interface (Next.js) para o fluxo completo de certificados, sem precisar de
+terminal:
 
-First, run the development server:
+1. **Gerar certificados** — envia o CSV de aprovados, confere os alunos
+   (com busca, filtro por curso e prévia do certificado), escolhe quem vai
+   receber e gera um **PDF único para assinar** no Certisign ou um **ZIP**
+   com um PDF por aluno.
+2. **Separar PDF** — divide qualquer PDF escolhendo o papel de cada página
+   (separar, excluir, anexar a todos) sobre as miniaturas, com prévia exata
+   dos arquivos. A predefinição **Retorno Certisign** detecta o bloco final
+   do Certisign (protocolo + QR Code, tamanho variável) e gera um PDF por
+   aluno.
+3. **Agrupar PDFs** — junta PDFs na ordem escolhida (arrastar, ordenar por
+   nome, duplicar, remover), com miniatura e nº de páginas de cada um.
+
+As miniaturas e o texto das páginas são lidos no navegador com `pdfjs-dist`
+(o worker é copiado para `public/` por `scripts/copy-pdf-worker.mjs` antes
+do `dev`/`build`). A prévia do separador usa o mesmo planejador da API
+(`@certificados/page-planner`, em `../packages/page-planner`).
+
+Todo o processamento acontece na API em `../backend` (ver seção 8 do
+README de lá).
+
+## Rodando localmente
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# na raiz do repositório (workspace pnpm)
+pnpm install
+
+# terminal 1 — API (precisa do qpdf instalado)
+pnpm dev:api           # http://localhost:4000
+
+# terminal 2 — interface
+pnpm dev:web           # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+O navegador só fala com a interface: as chamadas para `/api/*` são
+repassadas para a API pelo próprio Next (`rewrites` em `next.config.ts`).
+Para apontar para outra API, defina `API_URL` (padrão
+`http://localhost:4000`). Em produção ela precisa estar definida **na hora
+do `pnpm build`**, porque os rewrites são fixados no build.

@@ -1,0 +1,233 @@
+"use client";
+
+import { useRef, useState, type ReactNode } from "react";
+import { formatBytes, type Download } from "@/lib/api";
+
+export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <section
+      className={`rounded-2xl border border-ink-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(35,36,38,0.04),0_8px_24px_-12px_rgba(29,107,102,0.12)] sm:p-7 ${className}`}
+    >
+      {children}
+    </section>
+  );
+}
+
+export function StepTitle({
+  number,
+  title,
+  description,
+  aside,
+}: {
+  number: number;
+  title: string;
+  description?: ReactNode;
+  aside?: ReactNode;
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-start gap-4">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-leaf-400 to-brand-500 font-serif text-sm font-bold text-white shadow-sm">
+          {number}
+        </span>
+        <div>
+          <h2 className="text-lg font-bold text-ink-900">{title}</h2>
+          {description && <p className="mt-0.5 max-w-2xl text-sm text-ink-500">{description}</p>}
+        </div>
+      </div>
+      {aside}
+    </div>
+  );
+}
+
+export function Button({
+  children,
+  onClick,
+  disabled,
+  loading,
+  variant = "primary",
+  type = "button",
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  variant?: "primary" | "secondary" | "ghost";
+  type?: "button" | "submit";
+}) {
+  const styles = {
+    primary:
+      "bg-brand-600 text-white shadow-sm hover:bg-brand-700 disabled:bg-ink-200 disabled:text-ink-400 disabled:shadow-none",
+    secondary: "border border-ink-200 bg-white text-ink-700 hover:border-ink-300 hover:bg-ink-50 disabled:text-ink-300",
+    ghost: "text-brand-700 hover:bg-brand-50 disabled:text-ink-300 disabled:hover:bg-transparent",
+  }[variant];
+  const size = variant === "ghost" ? "px-3 py-1.5" : "px-5 py-2.5";
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled || loading}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed ${size} ${styles}`}
+    >
+      {loading && <Spinner />}
+      {children}
+    </button>
+  );
+}
+
+export function Spinner() {
+  return (
+    <span aria-hidden className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
+  );
+}
+
+export function FileDrop({
+  accept,
+  multiple = false,
+  label,
+  hint,
+  onFiles,
+  disabled,
+  active = false,
+}: {
+  accept: string;
+  multiple?: boolean;
+  label: string;
+  hint?: string;
+  onFiles: (files: File[]) => void;
+  disabled?: boolean;
+  /** A file is already loaded: shows the zone as filled. */
+  active?: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const extensions = accept.split(",").map((ext) => ext.trim().toLowerCase());
+
+  const handle = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const files = Array.from(list).filter((file) => extensions.some((ext) => file.name.toLowerCase().endsWith(ext)));
+    if (files.length > 0) onFiles(multiple ? files : [files[0]]);
+  };
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-disabled={disabled}
+      onClick={() => !disabled && inputRef.current?.click()}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === "Enter" || e.key === " ")) inputRef.current?.click();
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!disabled) setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (!disabled) handle(e.dataTransfer.files);
+      }}
+      className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
+        dragging
+          ? "border-brand-400 bg-brand-50"
+          : active
+            ? "border-leaf-300 bg-leaf-50/60 hover:border-leaf-400"
+            : "border-ink-200 bg-ink-50/60 hover:border-brand-300 hover:bg-brand-50/40"
+      } ${disabled ? "pointer-events-none opacity-60" : ""}`}
+    >
+      <span
+        className={`mb-3 flex h-12 w-12 items-center justify-center rounded-2xl ${
+          active ? "bg-leaf-100 text-leaf-600" : "bg-brand-100 text-brand-600"
+        }`}
+      >
+        {active ? (
+          <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 14l2 2 4-4" />
+          </svg>
+        ) : (
+          <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+        )}
+      </span>
+      <p className="font-semibold text-ink-800">{label}</p>
+      {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        className="hidden"
+        onChange={(e) => {
+          handle(e.target.files);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+export function Alert({ kind, children }: { kind: "error" | "warning" | "success" | "info"; children: ReactNode }) {
+  const styles = {
+    error: "border-red-200 bg-red-50 text-red-800",
+    warning: "border-amber-200 bg-amber-50 text-amber-900",
+    success: "border-leaf-200 bg-leaf-50 text-leaf-700",
+    info: "border-brand-200 bg-brand-50 text-brand-800",
+  }[kind];
+  return (
+    <div role={kind === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm ${styles}`}>
+      {children}
+    </div>
+  );
+}
+
+export function Stat({ label, value, tone = "neutral" }: { label: string; value: number | string; tone?: "neutral" | "good" | "bad" }) {
+  const styles = {
+    neutral: "text-ink-900 border-ink-200 bg-ink-50/70",
+    good: "text-leaf-600 border-leaf-200 bg-leaf-50",
+    bad: "text-red-600 border-red-200 bg-red-50/70",
+  }[tone];
+  return (
+    <div className={`rounded-xl border px-4 py-3 ${styles}`}>
+      <p className="text-[11px] font-semibold tracking-wider text-ink-500 uppercase">{label}</p>
+      <p className="mt-0.5 text-2xl font-bold tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+export function DownloadButton({ download }: { download: Download }) {
+  return (
+    <a
+      href={download.url}
+      download={download.fileName}
+      className="inline-flex items-center gap-2 rounded-xl bg-leaf-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-leaf-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-500"
+    >
+      <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0 4-4m-4 4-4-4M4 20h16" />
+      </svg>
+      Baixar {download.fileName}
+      <span className="font-normal opacity-80">({formatBytes(download.size)})</span>
+    </a>
+  );
+}
+
+export function FailureList({ title, items }: { title: string; items: { key: string; label: string; reason: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <Alert kind="warning">
+      <p className="mb-1 font-semibold">{title}</p>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {items.map((item) => (
+          <li key={item.key}>
+            <span className="font-medium">{item.label}:</span> {item.reason}
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+/** Shared look for text inputs and selects. */
+export const fieldClass =
+  "rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 focus:outline-none";
