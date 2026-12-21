@@ -1,61 +1,60 @@
 // server.ts
-// HTTP API used by the web interface (frontend/). Wraps services.ts.
+// HTTP API used by the web interface (frontend/).
 //
-// Every operation that produces a file answers with a JSON summary plus a
-// `download` link (GET /api/downloads/:id). The generated files are kept
-// in memory for DOWNLOAD_TTL_MINUTES — a temporary stand-in until the
-// project gets a database / object storage.
+// Every route except /api/health requires login (auth.ts): a Supabase
+// access token in `Authorization: Bearer …`.
+//
+// Generating, splitting and merging run as chunked jobs (jobs/engine.ts,
+// docs/arquitetura/design.md §1):
+//   POST /api/jobs/{generate|split|merge}  create → { id, partsTotal, nextPart… }
+//   POST /api/jobs/:id/parts/:n            process part n (0-based)
+//   POST /api/jobs/:id/assemble            join the parts → result + download link
+//   GET  /api/jobs/:id                     progress / result
+//   POST /api/jobs/:id/retry | /cancel
 //
 // Usage:
-//   npm run dev     (compile + start, default port 4000; PORT=... to change)
+//   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
-import crypto from 'crypto';
+import { spawnSync } from 'child_process';
+import path from 'path';
 import express, { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { parseSplitConfig } from '@certificados/page-planner';
-import { analyzeCsv, generateCertificates, GeneratedFile, mergeUploadedPdfs, parseStudentInput, splitPdf } from './services';
+import { audit } from './audit';
+import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
 import { generateCertificate } from './certificateGenerator';
 import config from './config';
+import { createPostgresDb, type Db } from './db';
+import { translateDbError } from './dbErrors';
+import { loadEnv, type Env } from './env';
 import { UserError } from './errors';
+import { supabaseFileStore } from './fileStore';
+import { createJobEngine, type JobEngine } from './jobs/engine';
+import { generateHandler, prepareGenerate } from './jobs/generateJob';
+import { mergeHandler, prepareMerge } from './jobs/mergeJob';
+import { dbJobRepository } from './jobs/repository';
+import { prepareSplit, splitHandler } from './jobs/splitJob';
+import { rateLimitPerUser } from './rateLimit';
+import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
+import { createServiceClient } from './supabase';
 
-const PORT = Number(process.env.PORT) || 4000;
-const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB) || 200;
-const DOWNLOAD_TTL_MINUTES = Number(process.env.DOWNLOAD_TTL_MINUTES) || 60;
+export const JOB_HANDLERS = [generateHandler, splitHandler, mergeHandler];
 
-// ---------------------------------------------------------------------
-// Temporary download store
-// ---------------------------------------------------------------------
-
-interface StoredFile extends GeneratedFile {
-  expiresAt: number;
+export interface AppDeps {
+  db: Db;
+  auth: AuthOptions;
+  jobs: JobEngine;
+  maxUploadMb: number;
+  chunkSizes: Env['chunkSizes'];
+  rateLimitPerMinute: number;
+  jobRetentionDays: number;
 }
-
-const downloads = new Map<string, StoredFile>();
-
-function storeDownload(file: GeneratedFile): { id: string; url: string; fileName: string; size: number } {
-  const id = crypto.randomUUID();
-  downloads.set(id, { ...file, expiresAt: Date.now() + DOWNLOAD_TTL_MINUTES * 60_000 });
-  return { id, url: `/api/downloads/${id}`, fileName: file.fileName, size: file.bytes.length };
-}
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, file] of downloads) {
-    if (file.expiresAt <= now) downloads.delete(id);
-  }
-}, 60_000).unref();
-
-// ---------------------------------------------------------------------
-// App
-// ---------------------------------------------------------------------
-
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024 } });
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
 // Re-decode, unless the bytes weren't UTF-8 after all.
 function originalName(file: Express.Multer.File): string {
   const decoded = Buffer.from(file.originalname, 'latin1').toString('utf8');
-  return decoded.includes('\uFFFD') ? file.originalname : decoded;
+  return decoded.includes('�') ? file.originalname : decoded;
 }
 
 /** Multipart fields arrive as text: JSON values are sent stringified. */
@@ -75,6 +74,9 @@ const wrap =
     handler(req, res).catch(next);
   };
 
+/** The logged-in user (requireAuth ran before every handler that calls this). */
+const userOf = (req: Request): AuthUser => req.user!;
+
 function sendFile(res: Response, file: GeneratedFile, disposition: 'inline' | 'attachment'): void {
   res.setHeader('Content-Type', file.contentType);
   res.setHeader(
@@ -85,24 +87,62 @@ function sendFile(res: Response, file: GeneratedFile, disposition: 'inline' | 'a
   res.end(Buffer.from(file.bytes));
 }
 
-export function createApp(): express.Express {
+function meView(user: AuthUser) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    aal: user.aal,
+    mfa: { enrolled: user.mfaEnrolled, required: user.role === 'owner', pending: user.mfaPending },
+  };
+}
+
+export function createApp(deps: AppDeps): express.Express {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '20mb' }));
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: deps.maxUploadMb * 1024 * 1024 } });
+  const rateLimit = rateLimitPerUser(deps.rateLimitPerMinute);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
+  // Who is logged in. Also answers while the 2FA step is pending, so the
+  // front can send the user to it.
+  app.get('/api/me', requireAuth(deps.auth, { allowPendingMfa: true }), rateLimit, (req, res) => {
+    res.json(meView(userOf(req)));
+  });
+
+  // Everything below requires a complete login.
+  app.use('/api', requireAuth(deps.auth), rateLimit);
+
+  app.patch(
+    '/api/me',
+    wrap(async (req, res) => {
+      const user = userOf(req);
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
+      if (name.length < 2 || name.length > 120) throw new UserError('informe um nome entre 2 e 120 caracteres');
+      await deps.db.tx(async (tx) => {
+        await tx.query('update public.profiles set full_name = $2 where id = $1', [user.id, name]);
+        await audit(tx, user, 'profile.update_name', 'profile', user.id, { from: user.name, to: name });
+      });
+      res.json(meView({ ...user, name }));
+    })
+  );
+
   app.get('/api/config', (_req, res) => {
     res.json({
       paragraphTemplate: config.paragraph.template,
       signature: { name: config.signature.name, role: config.signature.role },
-      maxUploadMb: MAX_UPLOAD_MB,
-      downloadTtlMinutes: DOWNLOAD_TTL_MINUTES,
+      maxUploadMb: deps.maxUploadMb,
+      jobRetentionDays: deps.jobRetentionDays,
     });
   });
 
-  // 1. Read the CSV and return the students (with per-student problems).
+  // Read the CSV and return the students (with per-student problems).
   app.post(
     '/api/csv/analyze',
     upload.single('file'),
@@ -113,7 +153,7 @@ export function createApp(): express.Express {
     })
   );
 
-  // 2a. Preview of one certificate (PDF shown inline).
+  // Preview of one certificate (PDF shown inline).
   app.post(
     '/api/certificates/preview',
     wrap(async (req, res) => {
@@ -130,98 +170,106 @@ export function createApp(): express.Express {
     })
   );
 
-  // 2b. Generate the certificates (merged PDF for signing, or ZIP).
+  // -------------------------------------------------------------------
+  // Chunked jobs
+  // -------------------------------------------------------------------
+
+  // Generator: { students, format: "merged" | "zip" }.
   app.post(
-    '/api/certificates/generate',
+    '/api/jobs/generate',
     wrap(async (req, res) => {
-      const { students, format } = req.body ?? {};
-      if (!Array.isArray(students) || students.length === 0) {
-        throw new UserError('nenhum aluno selecionado');
-      }
-      if (format !== 'merged' && format !== 'zip') {
-        throw new UserError('formato inválido (use "merged" ou "zip")');
-      }
-      let parsed;
-      try {
-        parsed = students.map(parseStudentInput);
-      } catch (err) {
-        throw new UserError((err as Error).message);
-      }
-      const result = await generateCertificates(parsed, format);
-      res.json({
-        successes: result.successes,
-        failures: result.failures,
-        download: result.file ? storeDownload(result.file) : null,
-      });
+      const prepared = prepareGenerate(req.body, deps.chunkSizes.generate);
+      res.status(201).json(await deps.jobs.create(userOf(req), 'tool_generate', prepared));
     })
   );
 
-  // Split tool (docs/ferramentas-pdf/design.md §5): any PDF, divided by
-  // the configuration planned with @certificados/page-planner.
+  // Split tool (docs/ferramentas-pdf/design.md §5): multipart `file` + `config`.
   app.post(
-    '/api/tools/split',
+    '/api/jobs/split',
     upload.single('file'),
     wrap(async (req, res) => {
       if (!req.file) throw new UserError('envie o PDF no campo "file"');
       const parsed = parseSplitConfig(parseJsonField(req.body?.config, 'config'));
       if ('error' in parsed) throw new UserError(parsed.error);
-      const fileName = originalName(req.file);
-      const result = await splitPdf(req.file.buffer, fileName, parsed.config);
-      res.json({
-        fileName,
-        totalPages: result.totalPages,
-        output: parsed.config.output,
-        files: result.files,
-        detections: result.detections,
-        warnings: result.warnings,
-        download: storeDownload(result.file),
-      });
+      const prepared = await prepareSplit(req.file.buffer, originalName(req.file), parsed.config, deps.chunkSizes.split);
+      res.status(201).json(await deps.jobs.create(userOf(req), 'tool_split', prepared));
     })
   );
 
-  // Merge tool (design §6): the uploaded PDFs, in an explicit order
-  // (`order` = indices into `files`, repeats allowed), into one PDF.
+  // Merge tool (design §6): multipart `files`, `order` (indices, repeats
+  // allowed) and `fileName`.
   app.post(
-    '/api/tools/merge',
+    '/api/jobs/merge',
     upload.array('files'),
     wrap(async (req, res) => {
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       if (files.length === 0) throw new UserError('envie pelo menos um PDF no campo "files"');
       const order = req.body?.order === undefined ? undefined : parseJsonField(req.body.order, 'order');
       if (order !== undefined && !Array.isArray(order)) throw new UserError('"order" precisa ser uma lista de índices');
-      const merged = await mergeUploadedPdfs(
+      const prepared = await prepareMerge(
         files.map((f) => ({ name: originalName(f), bytes: f.buffer })),
         order as number[] | undefined,
-        req.body?.fileName
+        req.body?.fileName,
+        deps.chunkSizes.merge
       );
-      res.json({ count: merged.itemCount, pageCount: merged.pageCount, download: storeDownload(merged) });
+      res.status(201).json(await deps.jobs.create(userOf(req), 'tool_merge', prepared));
     })
   );
 
-  app.get('/api/downloads/:id', (req, res) => {
-    const file = downloads.get(req.params.id);
-    if (!file || file.expiresAt <= Date.now()) {
-      res.status(404).json({ error: 'arquivo expirado ou inexistente — gere novamente' });
-      return;
-    }
-    sendFile(res, file, req.query.inline === '1' ? 'inline' : 'attachment');
-  });
+  app.get(
+    '/api/jobs/:id',
+    wrap(async (req, res) => {
+      res.json(await deps.jobs.get(userOf(req), String(req.params.id)));
+    })
+  );
+
+  app.post(
+    '/api/jobs/:id/parts/:n',
+    wrap(async (req, res) => {
+      const index = Number(req.params.n);
+      if (!Number.isInteger(index)) throw new UserError('número de parte inválido');
+      res.json(await deps.jobs.runPart(userOf(req), String(req.params.id), index));
+    })
+  );
+
+  app.post(
+    '/api/jobs/:id/assemble',
+    wrap(async (req, res) => {
+      res.json(await deps.jobs.assemble(userOf(req), String(req.params.id)));
+    })
+  );
+
+  app.post(
+    '/api/jobs/:id/retry',
+    wrap(async (req, res) => {
+      res.json(await deps.jobs.retry(userOf(req), String(req.params.id)));
+    })
+  );
+
+  app.post(
+    '/api/jobs/:id/cancel',
+    wrap(async (req, res) => {
+      res.json(await deps.jobs.cancel(userOf(req), String(req.params.id)));
+    })
+  );
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
   });
 
-  // Error handler: user errors keep their message; anything else is logged
-  // and still reported (the messages from the PDF modules are descriptive).
+  // Error handler: user errors keep their message (and code); database
+  // rule violations are translated; anything else is logged and reported.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof multer.MulterError) {
       const message =
-        err.code === 'LIMIT_FILE_SIZE' ? `arquivo maior que o limite de ${MAX_UPLOAD_MB} MB` : err.message;
+        err.code === 'LIMIT_FILE_SIZE' ? `arquivo maior que o limite de ${deps.maxUploadMb} MB` : err.message;
       res.status(400).json({ error: message });
       return;
     }
-    if (err instanceof UserError) {
-      res.status(err.status).json({ error: err.message });
+    const known = err instanceof UserError ? err : translateDbError(err);
+    if (known) {
+      if (known.status >= 500) console.error(err);
+      res.status(known.status).json({ error: known.message, ...(known.code ? { code: known.code } : {}) });
       return;
     }
     if (err instanceof SyntaxError) {
@@ -235,8 +283,74 @@ export function createApp(): express.Express {
   return app;
 }
 
+// ---------------------------------------------------------------------
+// Startup
+// ---------------------------------------------------------------------
+
+function loadDotEnv(): void {
+  try {
+    process.loadEnvFile(path.join(__dirname, '..', '.env'));
+  } catch {
+    // no backend/.env: the variables may come from the environment itself
+  }
+}
+
+function checkQpdf(): void {
+  const result = spawnSync('qpdf', ['--version'], { encoding: 'utf8' });
+  if (result.error || result.status !== 0) {
+    console.warn('AVISO: qpdf não encontrado — PDFs assinados (criptografados) não poderão ser lidos.');
+  }
+}
+
+async function main(): Promise<void> {
+  loadDotEnv();
+  const env = loadEnv();
+  checkQpdf();
+
+  const db = createPostgresDb(env.databaseUrl);
+  const supabase = createServiceClient(env.supabaseUrl, env.supabaseServiceRoleKey);
+
+  // Fail fast when the database isn't reachable or the schema isn't applied.
+  const [{ owners }] = await db.query<{ owners: number }>(
+    "select count(*)::int as owners from public.profiles where role = 'owner' and active"
+  );
+  if (owners === 0) console.warn('AVISO: nenhum owner ativo em public.profiles — veja a fase 1 do plano do banco.');
+
+  const jobs = createJobEngine({
+    repository: dbJobRepository(db),
+    store: supabaseFileStore(supabase, 'tool-outputs'),
+    handlers: JOB_HANDLERS,
+  });
+
+  const app = createApp({
+    db,
+    auth: { verifier: supabaseTokenVerifier(supabase), profiles: dbProfileStore(db), sessionMaxHours: env.sessionMaxHours },
+    jobs,
+    maxUploadMb: env.maxUploadMb,
+    chunkSizes: env.chunkSizes,
+    rateLimitPerMinute: env.rateLimitPerMinute,
+    jobRetentionDays: env.jobRetentionDays,
+  });
+
+  // Abandoned/old jobs: at startup and daily.
+  const cleanup = () =>
+    jobs
+      .cleanup(env.jobRetentionDays)
+      .then(({ cleaned, errors }) => {
+        if (cleaned || errors) console.log(`limpeza de trabalhos: ${cleaned} limpo(s), ${errors} erro(s)`);
+      })
+      .catch((err) => console.error(`limpeza de trabalhos falhou: ${(err as Error).message}`));
+  void cleanup();
+  setInterval(cleanup, 24 * 3_600_000).unref();
+
+  app.listen(env.port, () => {
+    console.log(`API de certificados ouvindo em http://localhost:${env.port}`);
+  });
+}
+
 if (require.main === module) {
-  createApp().listen(PORT, () => {
-    console.log(`API de certificados ouvindo em http://localhost:${PORT}`);
+  main().catch((err) => {
+    console.error(`A API não subiu: ${(err as Error).message}`);
+    process.exit(1);
   });
 }

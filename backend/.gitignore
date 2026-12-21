@@ -3,3 +3,6 @@ node_modules
 dist/
 *.tsbuildinfo
 data/turma-*.csv
+.env
+.env.*
+!.env.example

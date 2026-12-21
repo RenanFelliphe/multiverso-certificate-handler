@@ -384,27 +384,63 @@ pnpm dev:api         # compila os pacotes e sobe a API em http://localhost:4000
 pnpm dev:web         # em outro terminal: interface em http://localhost:3000
 ```
 
-A API trabalha **em memória**: nada é gravado em `output/`. Os arquivos
-gerados ficam disponíveis para download por um tempo limitado
-(`DOWNLOAD_TTL_MINUTES`, padrão 60) e somem quando a API reinicia — é
-um armazenamento provisório até o projeto ter banco de dados/armazenamento
-de arquivos. `qpdf` continua sendo necessário para separar PDFs assinados
-e para unir PDFs.
+A API precisa do **Supabase** (banco, login e armazenamento de arquivos):
+copie `backend/.env.example` para `backend/.env` e preencha. Sem as
+variáveis obrigatórias ela não sobe e diz o que falta. Passo a passo em
+[docs/banco-de-dados/plano-implementacao.md](../docs/banco-de-dados/plano-implementacao.md),
+fase 1. `qpdf` continua sendo necessário para separar PDFs assinados e
+para unir PDFs.
+
+**Login.** Toda rota, menos `/api/health`, exige
+`Authorization: Bearer <access token do Supabase>` (`src/auth.ts`). A cada
+requisição a API valida o token no Supabase Auth, carrega `profiles`
+(usuário desativado → 403), recusa sessões com mais de `SESSION_MAX_HOURS`
+desde o login e aplica a verificação em duas etapas: quem tem 2FA precisa
+da sessão em `aal2`; o owner precisa ter 2FA. As respostas de erro trazem
+um `code` (`unauthenticated`, `session_expired`, `inactive`,
+`mfa_required`, `mfa_enroll_required`, `forbidden`…) para a interface
+reagir. Erros de regras do banco (unicidade, triggers) são traduzidos em
+`src/dbErrors.ts`.
+
+**Trabalhos em partes** (`src/jobs/`, [arquitetura §1](../docs/arquitetura/design.md)).
+Gerar, separar e agrupar são divididos em partes. O navegador cria o
+trabalho, envia as partes uma por vez e pede para juntar. O estado fica em
+`processing_jobs`, e os arquivos ficam no bucket `tool-outputs`, em
+`jobs/{id}/` (entradas, partes e resultado). Cada parte tem até 3
+tentativas; depois o trabalho fica `failed` e `retry` refaz só o que
+faltou. Uma rotina, ao subir e depois a cada 24 h, apaga os arquivos de
+trabalhos com mais de `JOB_RETENTION_DAYS` dias.
 
 | Variável de ambiente | Padrão | Uso |
 |---|---|---|
+| `SUPABASE_URL` | — (obrigatória) | Endereço do projeto Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | — (obrigatória, segredo) | Auth e Storage |
+| `DATABASE_URL` | — (obrigatória, segredo) | Postgres (pooler em modo transação) |
 | `PORT` | `4000` | Porta da API |
 | `MAX_UPLOAD_MB` | `200` | Tamanho máximo de cada arquivo enviado |
-| `DOWNLOAD_TTL_MINUTES` | `60` | Por quanto tempo um arquivo gerado fica disponível |
+| `JOB_CHUNK_GENERATE` / `_SPLIT` / `_MERGE` | `25` / `50` / `10` | Certificados, páginas e arquivos por parte |
+| `SESSION_MAX_HOURS` | `12` | Sessão expira N horas após o login |
+| `RATE_LIMIT_PER_MINUTE` | `300` | Requisições por usuário por minuto |
+| `JOB_RETENTION_DAYS` | `7` | Por quantos dias os arquivos de um trabalho ficam guardados |
 
 | Rota | O que faz |
 |---|---|
+| `GET /api/health` | Público; responde `{ ok: true }` |
+| `GET /api/me` | Usuário logado (nome, nível, situação do 2FA). Responde mesmo com o 2FA pendente |
+| `PATCH /api/me` (JSON `{ name }`) | Muda o próprio nome (registrado no audit log) |
 | `POST /api/csv/analyze` (multipart `file`) | Lê o CSV e devolve os alunos, linhas descartadas e alunos cujo texto não cabe no certificado |
 | `POST /api/certificates/preview` (JSON `{ student }`) | Devolve o PDF de um certificado, para prévia |
-| `POST /api/certificates/generate` (JSON `{ students, format: "merged" \| "zip" }`) | Gera os certificados; devolve o resumo + link de download |
-| `POST /api/tools/split` (multipart `file`, `config` JSON) | Separador: divide qualquer PDF conforme a configuração (papel de cada página, modo, saída, nomes — tipos em `packages/page-planner`); devolve a lista de arquivos, avisos e o link do ZIP/PDF |
-| `POST /api/tools/merge` (multipart `files`, `order` JSON, `fileName`) | Agrupador: une os PDFs na ordem de `order` (índices dos arquivos enviados; repetir = duplicar) |
-| `GET /api/downloads/:id` | Baixa um arquivo gerado |
+| `POST /api/jobs/generate` (JSON `{ students, format: "merged" \| "zip" }`) | Cria o trabalho do gerador |
+| `POST /api/jobs/split` (multipart `file`, `config` JSON) | Cria o trabalho do separador (configuração: tipos em `packages/page-planner`) |
+| `POST /api/jobs/merge` (multipart `files`, `order` JSON, `fileName`) | Cria o trabalho do agrupador (`order` = índices dos arquivos; repetir = duplicar) |
+| `POST /api/jobs/:id/parts/:n` | Processa a parte `n` (a partir de 0) |
+| `POST /api/jobs/:id/assemble` | Junta as partes; o resultado traz o resumo e `download` (link assinado, 1 h) |
+| `GET /api/jobs/:id` | Progresso (`partsDone`/`partsTotal`, `nextPart`) e resultado |
+| `POST /api/jobs/:id/retry` · `/cancel` | Retoma um trabalho que falhou · cancela e apaga os arquivos |
+
+Os testes (`pnpm test`) rodam a API de verdade sobre um Postgres em
+memória (PGlite) com as migrations reais e um Storage em memória. Não
+precisam do Supabase.
 
 CSVs salvos pelo Excel em Windows-1252 (em vez de UTF-8) são detectados
 e lidos corretamente pela API.
