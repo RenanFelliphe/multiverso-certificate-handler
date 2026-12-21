@@ -1,4 +1,5 @@
-// nameNormalizer.ts
+// names.ts (moved from backend/src/nameNormalizer.ts, which re-exports it:
+// the engine needs the same "Nome Próprio" rule for the `name` format)
 // Student-name handling, in two flavors:
 //
 //   - nameKey(name): the student's IDENTITY. Two CSV rows with the same

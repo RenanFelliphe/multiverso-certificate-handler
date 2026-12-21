@@ -2,7 +2,7 @@
   "name": "@certificados/template-engine",
   "version": "0.1.0",
   "private": true,
-  "description": "Certificate template layout engine (shared by the API and the editor) — placeholder until T2",
+  "description": "Certificate template layout engine: document schema, variables and layout into a draw list (shared by the API and the editor)",
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/esm/index.d.ts",
@@ -24,10 +24,14 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node ../../scripts/mark-dual-package.mjs",
-    "typecheck": "tsc -p tsconfig.cjs.json --noEmit"
+    "typecheck": "tsc -p tsconfig.cjs.json --noEmit",
+    "test": "pnpm run build && node --test \"dist/cjs/**/*.test.js\""
   },
   "devDependencies": {
     "@types/node": "^26.4.1",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
