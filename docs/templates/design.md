@@ -1,0 +1,450 @@
+# Design — Editor de templates de certificado
+
+| | |
+|---|---|
+| **Status** | Design aprovado em conversa; implementação não iniciada |
+| **Plano de implementação** | [`plano-implementacao.md`](plano-implementacao.md) |
+| **Depende de** | [Banco de dados](../banco-de-dados/design.md) (§14 lá descreve o impacto) |
+| **Última atualização** | 21/12/2026 |
+
+---
+
+## 1. Contexto
+
+Hoje o certificado é **fixo no código**: um PDF de fundo
+(`backend/design/template/template.pdf`) e textos com posição, fonte e
+tamanho definidos em `backend/src/config.ts`. Qualquer mudança visual,
+ou um curso com certificado diferente, exige programador.
+
+## 2. Objetivo
+
+Permitir criar e editar templates **dentro da plataforma**, de forma
+simples e rápida — **não é um Canva**. O editor cobre o que um
+certificado precisa: fundo, imagens, textos com variáveis, formas
+simples e tabelas, em uma ou mais páginas.
+
+Princípio que guia todas as decisões: **o que aparece no editor é
+exatamente o que sai no PDF.**
+
+## 3. Escopo
+
+### Dentro
+- Página: A4 retrato ou paisagem (§6.1); várias páginas por template.
+- Elementos: **fundo da página**, **imagem**, **texto**, **linha**,
+  **círculo/elipse**, **polígono regular** (3 a 12 lados), **tabela**
+  (com mesclar células), **grupo**.
+- Texto: fonte, tamanho, cor, negrito, itálico, sublinhado, tachado,
+  alinhamento (esquerda/centro/direita/justificado), recuo (primeira
+  linha e esquerdo), espaçamento entre linhas e entre parágrafos,
+  formatação **por trecho** (ex.: só o nome em negrito) e **variáveis**
+  — do sistema ou criadas livremente no template (§9).
+- Imagens e formas: mover, redimensionar (com ou sem manter proporção),
+  girar; formas com preenchimento e/ou borda.
+- Painel de camadas: ocultar, bloquear, duplicar, renomear, apagar,
+  adicionar, agrupar/desagrupar, reordenar.
+- Alinhamento e distribuição (regra em §8).
+- Seletor de cor com transparência.
+- Desfazer/refazer, zoom, guias magnéticas, atalhos de teclado,
+  mover com as setas.
+- Rascunho com salvamento automático + **publicar** (gera versão).
+- Prévia com dados de um aluno real.
+- Template vinculado a curso; **compartilhar** entre cursos ou
+  **duplicar** para outro curso.
+- Fontes: lista fixa + envio de novas famílias.
+
+### Fora (não faremos)
+Edição colaborativa em tempo real · gradientes, sombras, filtros ·
+recorte de imagem · importação de SVG · texto em curva · gráficos ·
+comentários · comparação visual entre versões · tabela que cresce
+sozinha com dados · tamanhos de página diferentes dentro do mesmo
+template.
+
+## 4. Conceitos
+
+| Termo | Significado |
+|---|---|
+| **Template** | O modelo editável (nome, descrição, rascunho). |
+| **Rascunho** | Estado atual em edição; salvo automaticamente; **não** é usado para emitir. |
+| **Versão** | Foto imutável do template criada ao **publicar**. É o que gera certificados. |
+| **Documento** | O JSON que descreve páginas e elementos (§7). |
+| **Variável** | Campo preenchido por aluno: `{nome}`, `{curso}`… (§9). |
+
+## 5. Arquitetura
+
+### 5.1 Um motor de layout, dois desenhistas
+
+```
+                 ┌───────────────────────────────┐
+ documento JSON ─►      template-engine (TS)     │── lista de desenho
+ + dados do aluno│ quebra de linha, posições,    │   (texto já posicionado,
+ + fontes        │ tabelas, grupos, rotação      │    imagens, formas)
+                 └───────────────────────────────┘
+                         │                 │
+                   desenhista SVG     desenhista PDF
+                   (editor, browser)  (API, pdf-lib)
+```
+
+- O **motor** (`template-engine`) é código TypeScript puro, usado pelo
+  front e pela API. Ele mede o texto com as **mesmas fontes** (via
+  `fontkit`) e decide onde cada palavra fica.
+- O editor só **desenha** o resultado (SVG). O PDF desenha **o mesmo
+  resultado**. Assim a quebra de linha nunca diverge entre tela e PDF.
+- Exceção consciente: **enquanto** um texto está sendo digitado, ele é
+  mostrado por um editor de texto do navegador (pode haver pequena
+  diferença de quebra); ao sair da edição, volta ao desenho do motor.
+
+### 5.2 Peças do editor (front)
+- **Tela:** SVG com zoom e rolagem.
+- **Seleção e transformação:** `react-moveable` (mover, redimensionar,
+  girar, guias magnéticas) + `selecto` (seleção por área).
+- **Edição de texto:** TipTap (sobreposto à caixa de texto), com marcas
+  de negrito/itálico/sublinhado/tachado e variáveis como blocos.
+- **Estado:** store única do documento com histórico (desfazer/refazer,
+  50 passos) e salvamento automático com atraso de ~2 s.
+
+### 5.3 PDF de lote
+O PDF único de assinatura passa a ser gerado **num só documento**,
+embutindo cada imagem e fonte **uma vez** e desenhando todas as páginas.
+Hoje cada aluno é um PDF separado depois unido, o que repete o fundo
+N vezes e infla o arquivo.
+
+## 6. Página
+
+### 6.1 Tamanho
+
+| Opção | Pontos (largura × altura) |
+|---|---|
+| A4 paisagem (padrão) | 842 × 595 |
+| A4 retrato | 595 × 842 |
+
+- Todas as páginas de um template têm a mesma orientação.
+- Trocar a orientação depois mantém as posições dos elementos (o editor
+  avisa se algo ficar fora da página).
+- Unidade interna: **pontos** (1 pt = 1/72 pol). A interface mostra mm.
+
+### 6.2 Fundo da página
+Cada página pode ter um fundo: **imagem (PNG/JPG)** ou **PDF** (a
+primeira página do PDF enviado). Fundo em PDF mantém a qualidade
+vetorial — é como o certificado atual funciona. Ajuste: preencher,
+caber ou esticar. O fundo não é selecionável na tela (evita arrastar
+por engano); é configurado no painel da página.
+
+Recomendação exibida no envio: imagem com pelo menos 300 dpi
+(A4 = 3508 × 2480 px).
+
+## 7. Documento (JSON)
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "pageSize": "A4_LANDSCAPE",            // ou "A4_PORTRAIT"
+  "variables": [ /* variáveis personalizadas — §9.2 */ ],
+  "pages": [
+    {
+      "id": "p1", "name": "Frente",
+      "background": { "assetId": "…", "fit": "cover" },   // ou null
+      "elements": [ /* em ordem de camada: primeiro = mais ao fundo */ ]
+    }
+  ]
+}
+```
+
+### 7.1 Campos comuns a todo elemento
+`id`, `type`, `name`, `x`, `y`, `width`, `height` (pt, a partir do canto
+superior esquerdo), `rotation` (graus), `opacity` (0–1), `hidden`,
+`locked`.
+
+### 7.2 Tipos
+
+| Tipo | Campos próprios |
+|---|---|
+| `text` | `paragraphs[]` → `runs[]` (`text` ou `variable`, com estilo do trecho); estilo base; `verticalAlign` (topo/meio/base); `overflow` (§9.2) |
+| `image` | `assetId`, `fit` (preencher/caber/esticar), `keepAspect` |
+| `line` | pontos inicial e final, `stroke` |
+| `ellipse` | `fill`, `stroke` (círculo = elipse com largura = altura) |
+| `polygon` | `sides` (3–12), `fill`, `stroke` — polígono regular inscrito na caixa |
+| `table` | `columns[]` (larguras), `rows[]` (alturas mínimas), `cells` com `rowSpan`/`colSpan`, conteúdo igual ao do texto, `padding`, `fill` e bordas por célula, borda padrão da tabela |
+| `group` | `children[]` (elementos, inclusive outros grupos) |
+
+- **Estilo de texto** (`run`/base): `fontFamily`, `fontSize`, `color`,
+  `bold`, `italic`, `underline`, `strike`.
+- **Parágrafo:** `align` (`left`/`center`/`right`/`justify`),
+  `indentFirstLine`, `indentLeft`, `lineHeight` (múltiplo), `spaceAfter`.
+- **`fill`:** cor + opacidade, ou nenhum. **`stroke`:** cor, espessura,
+  estilo (contínuo/tracejado/pontilhado), ou nenhum.
+- O documento é validado (esquema `zod`) ao salvar e ao publicar;
+  `schemaVersion` permite migrar documentos no futuro.
+
+## 8. Alinhamento e distribuição
+
+Botões: alinhar à esquerda, centro horizontal, direita, topo, centro
+vertical, base; distribuir horizontalmente e verticalmente.
+
+| Seleção | Referência |
+|---|---|
+| **1 item** (elemento ou grupo) | a **página** |
+| **2 ou mais itens** | a **caixa que envolve a seleção** — alinham **entre si** |
+| Distribuir | exige **3 ou mais** itens; espaços iguais entre eles |
+
+- Elemento girado usa a caixa que o envolve já girado.
+- Elementos bloqueados não se movem (o botão avisa quantos foram ignorados).
+
+## 9. Variáveis e texto dinâmico
+
+Variáveis são inseridas por um menu (não digitadas), aparecem como
+"etiquetas" no editor e herdam o estilo do trecho (permite `{nome}` em
+negrito no meio da frase). Funcionam em textos e em células de tabela.
+
+### 9.1 Variáveis do sistema
+
+Sempre disponíveis, preenchidas pelo sistema a partir do banco. Não
+podem ser editadas nem ter o nome reutilizado.
+
+| Variável | Origem | Exemplo |
+|---|---|---|
+| `{nome}` | aluno (nome padronizado) | Cláudia Cristina da Silva |
+| `{curso}` | curso | Inteligência Artificial para Educadores |
+| `{carga_horaria}` | override ou carga padrão do curso | 8 |
+| `{data_conclusao}` | certificado, por extenso | 7 de agosto de 2026 |
+| `{codigo_verificacao}` | certificado | 7KQ2-M9XA |
+| `{numero_registro}` | certificado — sequencial por curso e ano, atribuído no lote | 0042/2026 |
+| `{edicao}` | edição | Turma Nov/2026 |
+| `{edicao_inicio}` / `{edicao_fim}` | edição, por extenso | 1 de novembro de 2026 |
+| `{edicao_periodo}` | edição | 1 a 30 de novembro de 2026 |
+| `{edicao_cidade}` | edição | Cataguases |
+| `{edicao_modalidade}` | edição | Online ao vivo |
+| `{edicao_instrutores}` | edição | Ana Lima e João Souza |
+| `{aluno_email}`, `{aluno_cidade}`, `{aluno_uf}` | aluno (quando houver) | Cataguases, MG |
+
+Variável do sistema vazia (ex.: edição sem cidade) segue a mesma regra
+das personalizadas: o template define um valor padrão ou marca o
+certificado com problema.
+
+**CPF:** não é dado do aluno no sistema. Para imprimir, crie uma
+variável personalizada ligada à coluna do CPF na planilha (§9.2); o
+valor vem de `certificates.source_data`.
+
+### 9.2 Variáveis personalizadas
+
+Qualquer variável pode ser criada no template, num painel "Variáveis"
+do editor. Cada uma tem:
+
+| Campo | Regra |
+|---|---|
+| **Nome** | `minusculas_com_underline` (ex.: `cidade`, `nome_instrutor`); único no template; não pode repetir uma do sistema |
+| **Rótulo** | nome amigável exibido no editor ("Nome do instrutor") |
+| **Origem** | uma das três abaixo |
+| **Formato** | texto como veio · MAIÚSCULAS · minúsculas · Nome Próprio (mesma regra do `{nome}`) · data por extenso · data curta (dd/mm/aaaa) · número |
+| **Se estiver vazia** | usar um valor padrão **ou** marcar o certificado com problema |
+
+**Origens:**
+
+1. **Coluna do CSV** — o valor vem da coluna com aquele cabeçalho
+   (comparado sem acento/maiúsculas/espaços, como os cabeçalhos atuais).
+   Ex.: `nome_instrutor` ← coluna "Instrutor".
+2. **Valor fixo** — o mesmo para todos os certificados daquele template.
+   Ex.: `cidade` = "Cataguases"; `assinante` = "Delania Azevedo Cavalcante".
+3. **Composição de variáveis** — um texto que junta outras variáveis
+   (do sistema ou personalizadas) e texto livre. Ex.:
+   `local_data` = `{cidade}, {data_conclusao}` → "Cataguases, 7 de agosto
+   de 2026". Também serve como apelido de outra variável.
+
+**Regras:**
+- Referência circular (`a` usa `b`, `b` usa `a`) é bloqueada no editor.
+- Na importação, o sistema lista as colunas que o template do curso
+  exige; coluna ausente no CSV ou valor vazio sem padrão → linha marcada
+  com problema, explicando qual variável falta.
+- O banco guarda **a linha inteira do CSV** em cada certificado
+  (`certificates.source_data`). Assim, uma variável criada depois pode
+  usar uma coluna que já veio na importação.
+- Ao entrar no lote, os valores finais de **todas** as variáveis usadas
+  são congelados em `certificates.printed_variables`, junto com a
+  versão do template.
+- Valor fixo alterado = template alterado → precisa publicar nova versão.
+
+### 9.3 Texto que não cabe
+Nomes e cursos variam de tamanho. Cada caixa de texto escolhe:
+- **Reduzir a fonte até caber** (padrão nas caixas com variáveis), com
+  tamanho mínimo configurável;
+- **Avisar** — o certificado daquele aluno é marcado com problema na
+  importação/prévia, como acontece hoje.
+
+### 9.4 Regras para publicar
+- O template precisa conter `{nome}` em pelo menos um texto (usado para
+  conferir o PDF assinado na separação).
+- Toda variável usada precisa existir e nenhuma composição pode ser
+  circular.
+- O editor testa o layout com nomes/cursos longos de exemplo e avisa se
+  alguma caixa estoura com a opção "Avisar".
+
+## 10. Fontes
+
+- **Lista fixa** com 10 famílias do Google Fonts (licença OFL, uso
+  comercial e embutir em PDF permitidos):
+
+| Família | Estilo | Uso sugerido | Variações |
+|---|---|---|---|
+| Montserrat | sem serifa geométrica | texto do certificado atual | todas |
+| Lato | sem serifa humanista | parágrafos | todas |
+| Open Sans | sem serifa neutra | parágrafos, tabelas | todas |
+| Poppins | sem serifa geométrica | títulos modernos | todas |
+| Raleway | sem serifa elegante | títulos, subtítulos | todas |
+| Playfair Display | serifa de alto contraste | títulos ("CERTIFICADO") | todas |
+| Merriweather | serifa robusta | parágrafos formais | todas |
+| EB Garamond | serifa clássica | certificados tradicionais | todas |
+| Cinzel | serifa em capitulares (estilo romano) | títulos solenes | sem itálico |
+| Great Vibes | cursiva | nome do aluno, assinatura | só regular |
+
+  Onde falta uma variação, o botão correspondente (negrito/itálico) fica
+  desativado para aquela fonte — o PDF nunca simula um estilo que a fonte
+  não tem.
+- **Envio de novas famílias por admin ou owner:** nome da família +
+  arquivos `.ttf`/`.otf` (regular obrigatório; os demais opcionais). Se
+  faltar uma variação, o botão correspondente fica desativado para
+  aquela fonte.
+- Fontes ficam no Storage e são carregadas no navegador (FontFace API)
+  e na API (para o PDF) a partir dos mesmos arquivos.
+- Fonte em uso por algum template não pode ser apagada, só desativada.
+
+## 11. Templates, cursos e versões
+
+```
+templates 1──* template_versions
+    ▲  (courses.template_id: vários cursos podem usar o mesmo template)
+courses ◄── editions.template_id (opcional: substitui o do curso só nesta edição)
+certificates.template_version_id → versão exata usada no lote
+```
+
+- **Template de um certificado** = template da **edição**, se definido;
+  senão, o do **curso**.
+
+- **Rascunho e publicação:** editar altera só o rascunho (salvo
+  automaticamente). **Publicar** cria a versão `n+1`. Cursos sempre
+  emitem com a **última versão publicada** do seu template.
+- **Compartilhar:** vários cursos podem apontar para o mesmo template.
+  Ao publicar, o editor avisa: "usado por N cursos: …".
+- **Duplicar:** cria um template novo, independente, a partir do
+  rascunho ou de uma versão; pode já ser vinculado a outro curso.
+- **Histórico:** lista de versões com data/autor; "restaurar" copia uma
+  versão antiga para o rascunho.
+- **Congelamento:** quando um certificado entra num lote, grava-se a
+  `template_version_id` junto do texto impresso. Mudanças futuras no
+  template não afetam certificados já emitidos.
+- **Edição simultânea:** sem tempo real. O rascunho tem um número de
+  revisão; se duas pessoas salvarem por cima, a segunda recebe aviso de
+  conflito e escolhe recarregar ou sobrescrever.
+- **Apagar:** template usado por algum curso ou certificado não pode ser
+  apagado — só **arquivado**.
+
+## 12. Modelo de dados (migration futura)
+
+| Tabela | Colunas principais |
+|---|---|
+| `templates` | `id`, `name`, `description`, `draft_document` jsonb, `draft_revision`, `draft_updated_at/by`, `current_version_id`, `archived_at`, `created_by/at` |
+| `template_versions` | `id`, `template_id`, `version_number` (único por template), `document` jsonb (imutável), `page_size`, `page_count`, `notes`, `created_by/at` |
+| `template_assets` | `id`, `kind` (`image`\|`pdf_background`), `storage_path`, `mime`, `width_px`, `height_px`, `size_bytes`, `sha256` (evita duplicar), `uploaded_by/at` |
+| `fonts` | `id`, `family` (única), `source` (`builtin`\|`uploaded`), caminhos `regular/bold/italic/bold_italic`, `active`, `uploaded_by/at` |
+| `courses` (+) | `template_id` → `templates` |
+| `editions` (+) | `template_id` → `templates`, opcional (substitui o do curso) |
+| `certificates` (+) | `template_version_id`, `page_count`; `source_data` e `printed_variables` já existem na migration inicial (§9.2) |
+
+- Trigger: `template_versions` não aceita `update`.
+- Storage: bucket privado `template-assets` (`images/`, `backgrounds/`,
+  `fonts/`), entregue ao navegador por URL assinada.
+- Limites: imagem 15 MB; até 10 páginas por template; até 300
+  elementos por página.
+
+## 13. Permissões
+
+Admin e owner podem: criar, editar, publicar, duplicar, arquivar e
+restaurar templates; vincular template a curso; enviar imagens e fontes.
+Todas as ações de publicar, vincular, arquivar e enviar fonte vão para o
+audit log.
+
+## 14. Integração com o fluxo de certificados
+
+- **Prévia** (importação e editor): usa a última versão publicada do
+  template do curso (no editor, o rascunho).
+- **Lote de assinatura:** cada certificado usa a versão vigente do
+  template da sua edição (ou do curso); um lote pode misturar templates; o PDF único concatena as N páginas de cada
+  aluno. `batch_page` = primeira página do aluno; `page_count` = N.
+- **Retorno assinado:** recorta as `page_count` páginas + **todas** as
+  páginas finais do Certisign (quantidade variável) de cada aluno pelo
+  mapa do lote e confere o nome (`nameKey`) no texto
+  da primeira página.
+- **Curso sem template** (e edição sem template próprio): não pode
+  emitir; a importação avisa.
+- **Certificado atual:** vira o template "Certificado padrão Multiverso"
+  (fundo = `template.pdf` atual, textos e posições de `config.ts`) e é
+  vinculado a todos os cursos existentes. A emissão continua idêntica.
+  Os textos fixos de hoje viram variáveis de **valor fixo**: `cidade`
+  ("Cataguases"), `assinante` e `cargo_assinante`.
+
+## 15. Interface
+
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│ ← Templates  Nome do template ▾   Rascunho salvo ✓   Prévia  Publicar │
+├──────────────┬─────────────────────────────────────────┬──────────────┤
+│ PÁGINAS      │  [barra: + Texto  Imagem  Forma ▾  Tabela│ PROPRIEDADES │
+│  ▣ 1 Frente  │   | alinhar ⫷ ⫿ ⫸ ⊤ ⊝ ⊥  distribuir  | zoom]│ Posição/tam. │
+│  ▢ 2 Verso   │                                         │ Rotação      │
+│ CAMADAS      │        ┌─────────────────────┐           │ Texto: fonte,│
+│ 👁 🔒 Nome    │        │      (página)       │           │ tamanho, B I │
+│ 👁 🔒 Grupo ▸ │        │                     │           │ U S, cor,    │
+│ 👁 🔒 Logo    │        └─────────────────────┘           │ alinhamento, │
+│ [+][⧉][🗑]   │                                         │ recuo…       │
+│ VARIÁVEIS    │                                         │              │
+│ {cidade} fixo│                                         │              │
+│ [+ variável] │                                         │              │
+└──────────────┴─────────────────────────────────────────┴──────────────┘
+```
+
+- **Variáveis** (painel à esquerda): lista as do sistema (só leitura) e
+  as personalizadas; criar, editar origem/formato/padrão, renomear (as
+  etiquetas no texto acompanham), apagar (bloqueado se estiver em uso);
+  mostra o valor de exemplo usado na prévia.
+- **Esquerda:** páginas (adicionar, duplicar, reordenar, apagar) e
+  camadas da página atual em árvore (grupos expansíveis); por item:
+  ocultar, bloquear, renomear (duplo clique), duplicar, apagar, arrastar
+  para reordenar; botões trazer para frente/enviar para trás.
+- **Centro:** a página; barra de ferramentas para adicionar elementos,
+  alinhar/distribuir e zoom.
+- **Direita:** propriedades do que está selecionado (muda conforme o tipo);
+  sem seleção, propriedades da página (tamanho, fundo).
+- **Seletor de cor:** área de cor + matiz + opacidade, campo HEX, cores
+  recentes e "cores deste template".
+
+### Atalhos
+| Ação | Atalho |
+|---|---|
+| Desfazer / refazer | Ctrl+Z / Ctrl+Shift+Z (ou Ctrl+Y) |
+| Duplicar | Ctrl+D |
+| Agrupar / desagrupar | Ctrl+G / Ctrl+Shift+G |
+| Apagar | Delete / Backspace |
+| Copiar / colar | Ctrl+C / Ctrl+V |
+| Mover 1 pt / 10 pt | setas / Shift+setas |
+| Selecionar tudo | Ctrl+A |
+| Desligar guias magnéticas | segurar Alt ao arrastar |
+| Zoom | Ctrl+roda do mouse, Ctrl+0 (caber), Ctrl+1 (100%) |
+
+## 16. Decisões
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| Motor de layout único compartilhado | layout pelo navegador (HTML) + PDF separado | evita diferença de quebra de linha entre tela e PDF |
+| Tela em SVG | canvas (Konva/Fabric) | SVG é nítido em qualquer zoom e simples de inspecionar; o motor já entrega posições |
+| Rascunho + publicar | cada salvamento vira versão | histórico limpo; certificados só usam versões conscientes |
+| Fundo em PDF aceito | só imagens | mantém qualidade vetorial do certificado atual |
+| Polígono por número de lados | desenhar pontos livres | mais simples de usar e de implementar |
+| Lote num único PDF | unir PDFs individuais | arquivo muito menor (imagens/fontes embutidas uma vez) |
+| Variáveis livres (coluna, fixo, composição) | só variáveis do sistema | cada curso/parceiro tem dados próprios sem mexer em código |
+| Guardar a linha inteira do CSV | guardar só as colunas usadas | variável criada depois ainda encontra o dado |
+| Só A4 | vários tamanhos | é o que se usa; menos casos para testar |
+
+## 17. Questões em aberto
+
+| # | Questão | Proposta |
+|---|---|---|
+Nenhuma no momento. Decididas em 21/12/2026: lista de fontes (§10),
+variáveis livres com três origens (§9.2), só A4 retrato/paisagem (§6.1).
