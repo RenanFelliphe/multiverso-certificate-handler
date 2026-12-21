@@ -14,76 +14,15 @@
 import fs from 'fs';
 import { PDFDocument } from 'pdf-lib';
 import { PDFParse } from 'pdf-parse';
+import { buildTemplateRegex, extractNameCourse, type Recognized } from '@certificados/page-planner';
 import config from './config';
 import type { CertificateEntry } from './types';
 
-/** Escapes regex special characters in a literal chunk of text. */
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Builds, from the paragraph text template (`config.paragraph.template`
- * — the same one `certificateGenerator.ts` uses to assemble the
- * certificate, see `buildSpans`), a regex with named capture groups
- * `name`, `course` and `hours` in place of the placeholders `{name}`,
- * `{course}`, `{hours}`.
- *
- * Every literal chunk of the template has its spaces replaced with
- * `\s+`: text extraction from a PDF inserts line breaks at the points
- * where the page was rendered (which aren't necessarily the same wrap
- * points used at generation time), so the regex needs to match
- * regardless of where the text was wrapped into lines. If the
- * certificate text changes in `config.js` in the future, the extraction
- * follows automatically — there's no second regex maintained separately.
- */
-export function buildTemplateRegex(templateStr: string): RegExp {
-  const partsWithPlaceholders = templateStr.split(/(\{name\}|\{course\}|\{hours\})/g);
-
-  let regexStr = '';
-  for (const part of partsWithPlaceholders) {
-    const placeholder = part.match(/^\{(name|course|hours)\}$/);
-    if (placeholder) {
-      // Lazy capture: stops at the first point where the rest of the
-      // template (the next literal chunk) matches again.
-      regexStr += `(?<${placeholder[1]}>[\\s\\S]+?)`;
-    } else if (part) {
-      regexStr += escapeRegex(part).replace(/\s+/g, '\\s+');
-    }
-  }
-
-  return new RegExp(regexStr);
-}
-
-interface ExtractedNameCourse {
-  name: string;
-  course: string;
-}
-
-/**
- * Applies the template regex to a page's text and returns
- * `{ name, course }` (with internal spaces/line breaks normalized to a
- * single space) or `null` if the page's text doesn't match the expected
- * pattern (e.g. a protocol/QR Code page, a blank page, an off-template
- * certificate).
- */
-export function extractNameCourse(pageText: string | null | undefined, templateRegex: RegExp): ExtractedNameCourse | null {
-  const match = templateRegex.exec(pageText || '');
-  if (!match || !match.groups) {
-    return null;
-  }
-
-  const normalize = (value: unknown): string => String(value || '').replace(/\s+/g, ' ').trim();
-
-  const name = normalize(match.groups.name);
-  const course = normalize(match.groups.course);
-
-  if (name === '' || course === '') {
-    return null;
-  }
-
-  return { name, course };
-}
+// The regex built from the paragraph template, and its use on a page's
+// text, live in @certificados/page-planner: the split tool's preview (in
+// the browser) recognizes names exactly like the API does.
+export { buildTemplateRegex, extractNameCourse };
+export type ExtractedNameCourse = Recognized;
 
 /**
  * Reads a PDF with multiple certificates (one per page) and extracts
@@ -106,41 +45,57 @@ export async function readCertificates(pdfPath: string): Promise<CertificateEntr
     throw new Error(`given path is not a file: ${pdfPath}`);
   }
 
-  const bytes = fs.readFileSync(pdfPath);
+  return readCertificatesFromBytes(fs.readFileSync(pdfPath), pdfPath);
+}
+
+/**
+ * Same as `readCertificates`, for a PDF already in memory. `label` only
+ * names the file in error messages.
+ */
+export async function readCertificatesFromBytes(
+  bytes: Uint8Array,
+  label = 'PDF enviado'
+): Promise<CertificateEntry[]> {
+  return entriesFromTexts(await readPageTexts(bytes, label));
+}
+
+/**
+ * The text of every page of a PDF (index 0 = page 1). Used to recognize
+ * who each page belongs to and to detect the Certisign block at the end.
+ */
+export async function readPageTexts(bytes: Uint8Array, label = 'PDF enviado'): Promise<string[]> {
+  const pdfPath = label;
 
   // pdf-lib: source of truth for the total page count — the same lib
-  // Step 2 uses to copy/write pages, keeping a single way of "counting
-  // pages" in the project (instead of relying only on the total the
-  // text-extraction library reports).
+  // used to copy/write pages, keeping a single way of "counting pages" in
+  // the project (instead of relying only on the total the text-extraction
+  // library reports).
   //
-  // Step 5: pdf-lib's native error for a corrupted/renamed file (e.g.
-  // "Failed to parse PDF document (line:2 col:0 offset=10): No PDF
-  // header found") is technical and not very actionable for whoever is
-  // running the command. It's wrapped here in a message that makes clear
-  // which file failed and that the problem is the PDF itself being
-  // invalid — without masking the original cause, which stays attached
-  // to the message.
+  // pdf-lib's native error for a corrupted/renamed file (e.g. "Failed to
+  // parse PDF document (line:2 col:0 offset=10): No PDF header found") is
+  // technical; it's wrapped in a message that makes clear which file
+  // failed, without masking the original cause.
   let pdfDoc: PDFDocument;
   try {
     pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
   } catch (err) {
-    throw new Error(`input file is not a valid PDF (${pdfPath}): ${(err as Error).message}`);
+    throw new Error(`o arquivo enviado não é um PDF válido (${pdfPath}): ${(err as Error).message}`);
   }
   const totalPages = pdfDoc.getPageCount();
 
   if (totalPages === 0) {
-    throw new Error('PDF has no pages');
+    throw new Error('o PDF não tem páginas');
   }
 
-  const templateRegex = buildTemplateRegex(config.paragraph.template);
-
-  const parser = new PDFParse({ data: bytes });
+  // A copy goes to the parser: pdf.js may take ownership of (detach) the
+  // buffer it receives, and callers may still need the original bytes.
+  const parser = new PDFParse({ data: new Uint8Array(bytes) });
   let textPerPage: { num: number; text: string }[];
   try {
     const result = await parser.getText();
     textPerPage = result.pages;
   } catch (err) {
-    throw new Error(`failed to extract text from the PDF (${pdfPath}): ${(err as Error).message}`);
+    throw new Error(`falha ao extrair o texto do PDF (${pdfPath}): ${(err as Error).message}`);
   } finally {
     await parser.destroy();
   }
@@ -152,14 +107,30 @@ export async function readCertificates(pdfPath: string): Promise<CertificateEntr
     );
   }
 
-  return textPerPage.map((page): CertificateEntry => {
-    const index = page.num - 1; // pdf-parse is 1-based; align with pdf-lib (0-based)
-    const extracted = extractNameCourse(page.text, templateRegex);
+  const texts: string[] = new Array(totalPages).fill('');
+  for (const page of textPerPage) texts[page.num - 1] = page.text ?? ''; // pdf-parse is 1-based
+  return texts;
+}
 
+let templateRegex: RegExp | null = null;
+
+/** Name and course written on a certificate page, or null (protocol, QR Code, other layout...). */
+export function recognizeNameCourse(pageText: string): ExtractedNameCourse | null {
+  templateRegex ??= buildTemplateRegex(config.paragraph.template);
+  return extractNameCourse(pageText, templateRegex);
+}
+
+/**
+ * One entry per page, in page order. `index` is 0-based, as pdf-lib's
+ * `copyPages` expects. Pages where extraction fails get `name`/`course`
+ * null and `extractionFailed: true`, so the batch isn't stopped.
+ */
+export function entriesFromTexts(texts: string[]): CertificateEntry[] {
+  return texts.map((text, index): CertificateEntry => {
+    const extracted = recognizeNameCourse(text);
     if (!extracted) {
       return { index, name: null, course: null, extractionFailed: true };
     }
-
     return { index, name: extracted.name, course: extracted.course, extractionFailed: false };
   });
 }

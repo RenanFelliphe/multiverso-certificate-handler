@@ -237,6 +237,63 @@ function drawPlainLines(page: PDFPage, lines: string[], font: PDFFont, options: 
   });
 }
 
+interface CertificateAssets {
+  template: Buffer;
+  regular: Buffer;
+  bold: Buffer;
+}
+
+let cachedAssets: CertificateAssets | null = null;
+
+/** Reads the template and font files once and keeps their bytes in memory. */
+function loadAssets(): CertificateAssets {
+  if (!cachedAssets) {
+    cachedAssets = {
+      template: fs.readFileSync(config.paths.template),
+      regular: fs.readFileSync(config.paths.fonts.regular),
+      bold: fs.readFileSync(config.paths.fonts.bold),
+    };
+  }
+  return cachedAssets;
+}
+
+function assertParagraphFits(lineCount: number): void {
+  const { maxLines } = config.paragraph;
+  if (maxLines && lineCount > maxLines) {
+    throw new Error(
+      `o parágrafo do certificado ficou com ${lineCount} linhas ` +
+        `(máximo ${maxLines}) — nome/curso longo demais para a área ` +
+        `reservada; revise manualmente ou ajuste config.ts`
+    );
+  }
+}
+
+let measuringFonts: Promise<{ regular: PDFFont; bold: PDFFont }> | null = null;
+
+/**
+ * Checks, without drawing a PDF, whether the student's paragraph fits the
+ * reserved area. Throws the same error `generateCertificate` would. Used
+ * to flag problems right after the CSV is read, before generating.
+ */
+export async function validateStudentLayout(student: Student): Promise<void> {
+  if (!measuringFonts) {
+    measuringFonts = (async () => {
+      const assets = loadAssets();
+      const doc = await PDFDocument.create();
+      doc.registerFontkit(fontkit);
+      return {
+        regular: await doc.embedFont(assets.regular, { subset: true }),
+        bold: await doc.embedFont(assets.bold, { subset: true }),
+      };
+    })();
+  }
+  const fonts = await measuringFonts;
+  const cfg = config.paragraph;
+  const tokens = tokenizeWords(buildSpans(cfg.template, student));
+  const { lines } = wrapIntoLines(tokens, fonts.regular, fonts.bold, cfg.fontSize, cfg.maxWidth);
+  assertParagraphFits(lines.length);
+}
+
 /**
  * Generates a student's certificate PDF and returns the bytes ready to
  * save to disk. Throws an error (with a descriptive message) if
@@ -244,16 +301,15 @@ function drawPlainLines(page: PDFPage, lines: string[], font: PDFFont, options: 
  * (see generate.js, Step 4/5).
  */
 export async function generateCertificate(student: Student): Promise<Uint8Array> {
-  // Loads the template on every call to guarantee a "clean" page per
-  // student (no leftover text from a previous student).
-  const templateBytes = fs.readFileSync(config.paths.template);
-  const pdfDoc = await PDFDocument.load(templateBytes);
+  // The template is re-parsed on every call to guarantee a "clean" page
+  // per student (no leftover text from a previous student); only the raw
+  // file bytes are cached.
+  const assets = loadAssets();
+  const pdfDoc = await PDFDocument.load(assets.template);
   pdfDoc.registerFontkit(fontkit);
 
-  const regularBytes = fs.readFileSync(config.paths.fonts.regular);
-  const boldBytes = fs.readFileSync(config.paths.fonts.bold);
-  const regularFont = await pdfDoc.embedFont(regularBytes, { subset: true });
-  const boldFont = await pdfDoc.embedFont(boldBytes, { subset: true });
+  const regularFont = await pdfDoc.embedFont(assets.regular, { subset: true });
+  const boldFont = await pdfDoc.embedFont(assets.bold, { subset: true });
 
   const pages = pdfDoc.getPages();
   if (pages.length === 0) {
@@ -283,13 +339,7 @@ export async function generateCertificate(student: Student): Promise<Uint8Array>
   // drawing a PDF with overlapping text, this student fails with a
   // clear reason — it lands in the error summary for a quick manual
   // review, without blocking the rest of the batch.
-  if (paragraphCfg.maxLines && lines.length > paragraphCfg.maxLines) {
-    throw new Error(
-      `certificate paragraph ended up with ${lines.length} lines ` +
-        `(max ${paragraphCfg.maxLines}) — name/course too long for the ` +
-        `reserved area; review manually or adjust config.js`
-    );
-  }
+  assertParagraphFits(lines.length);
 
   drawRichLines(page, drawableLines, {
     x: paragraphCfg.x,

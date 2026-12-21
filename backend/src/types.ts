@@ -13,6 +13,8 @@ export interface Student {
   course: string;
   hours: string;
   completionDate: string;
+  /** Optional — kept from the CSV for future e-mail delivery; not printed. */
+  email?: string;
 }
 
 export interface CsvRowError {

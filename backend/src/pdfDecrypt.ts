@@ -69,6 +69,40 @@ function runQpdfDecrypt(inputPath: string, outputPath: string): Promise<void> {
   });
 }
 
+/**
+ * In-memory variant: receives PDF bytes (possibly encrypted) and returns
+ * decrypted bytes. qpdf works on files, so this goes through a temporary
+ * folder that is always removed.
+ */
+export async function decryptPdfBytes(bytes: Uint8Array): Promise<Buffer> {
+  // Every PDF starts with "%PDF-" (readers tolerate some leading junk, so
+  // look at the first KB). Rejecting early avoids qpdf's technical output.
+  if (!Buffer.from(bytes.subarray(0, 1024)).toString('latin1').includes('%PDF-')) {
+    throw new Error('o arquivo enviado não é um PDF válido');
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'certificates-decrypt-'));
+  try {
+    const inputPath = path.join(tmpDir, 'input.pdf');
+    const outputPath = path.join(tmpDir, 'output.pdf');
+    fs.writeFileSync(inputPath, bytes);
+    try {
+      await runQpdfDecrypt(inputPath, outputPath);
+    } catch (err) {
+      const message = (err as Error).message;
+      if (message.includes("'qpdf' command not found")) throw err;
+      console.error(message);
+      throw new Error('não foi possível ler o PDF: o arquivo parece corrompido ou incompleto');
+    }
+    return fs.readFileSync(outputPath);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // cleanup must never take down the request
+    }
+  }
+}
+
 export interface DecryptedInput {
   path: string;
   cleanup: () => void;

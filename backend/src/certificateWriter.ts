@@ -103,6 +103,36 @@ export function resolveFileNames(certificates: CertificateEntry[]): ResolvedCert
  * `separate` mode (one page, the certificate itself) and the signed mode
  * (certificate + protocol + QR Code).
  */
+/**
+ * Copies a set of pages (by 0-based index) from an already-loaded PDF into
+ * a new PDF and returns its bytes. In-memory counterpart of `savePages`;
+ * loading the source once and calling this per certificate avoids
+ * re-parsing a large signed PDF for every page.
+ */
+export async function extractPages(sourcePdf: PDFDocument, pageIndices: number[]): Promise<Uint8Array> {
+  if (!Array.isArray(pageIndices) || pageIndices.length === 0) {
+    throw new Error('pageIndices must be a non-empty array');
+  }
+  const outputPdf = await PDFDocument.create();
+  const copiedPages = await outputPdf.copyPages(sourcePdf, pageIndices);
+  copiedPages.forEach((page) => outputPdf.addPage(page));
+  return outputPdf.save();
+}
+
+/** Merges PDFs already in memory and returns the merged bytes. */
+export async function mergeToBytes(pdfs: Uint8Array[]): Promise<Uint8Array> {
+  if (!Array.isArray(pdfs) || pdfs.length === 0) {
+    throw new Error('pdfs must be a non-empty array');
+  }
+  const outputPdf = await PDFDocument.create();
+  for (const pdfBytes of pdfs) {
+    const sourcePdf = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const copiedPages = await outputPdf.copyPages(sourcePdf, sourcePdf.getPageIndices());
+    copiedPages.forEach((page) => outputPdf.addPage(page));
+  }
+  return outputPdf.save();
+}
+
 export async function savePages(sourcePdfPath: string, pageIndices: number[], outputPath: string): Promise<string> {
   if (!fs.existsSync(sourcePdfPath)) {
     throw new Error(`file not found: ${sourcePdfPath}`);
