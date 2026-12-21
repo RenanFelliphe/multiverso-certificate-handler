@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { formatBytes, type Download } from "@/lib/api";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -231,3 +232,116 @@ export function FailureList({ title, items }: { title: string; items: { key: str
 /** Shared look for text inputs and selects. */
 export const fieldClass =
   "rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 focus:outline-none";
+
+/** Centered dialog; Escape or a click outside closes it. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/50 p-4 backdrop-blur-sm sm:items-center"
+      onMouseDown={onClose}
+    >
+      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-ink-200 px-6 py-4">
+          <h2 className="text-lg font-bold text-ink-900">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl px-3 py-1.5 text-sm font-medium text-ink-600 hover:bg-ink-100"
+            aria-label="Fechar"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="px-6 py-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** What an empty list says, with the next step. */
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-ink-200 bg-white/60 px-6 py-10 text-center">
+      <p className="font-semibold text-ink-800">{title}</p>
+      {children && <div className="mt-2 text-sm text-ink-500">{children}</div>}
+    </div>
+  );
+}
+
+export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "good" | "muted" | "warn"; children: ReactNode }) {
+  const styles = {
+    neutral: "border-brand-200 bg-brand-50 text-brand-800",
+    good: "border-leaf-200 bg-leaf-50 text-leaf-700",
+    muted: "border-ink-200 bg-ink-100 text-ink-500",
+    warn: "border-amber-200 bg-amber-50 text-amber-800",
+  }[tone];
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${styles}`}>
+      {children}
+    </span>
+  );
+}
+
+/** A link that looks like a Button. */
+export function LinkButton({
+  href,
+  children,
+  variant = "primary",
+}: {
+  href: string;
+  children: ReactNode;
+  variant?: "primary" | "secondary";
+}) {
+  const styles =
+    variant === "primary"
+      ? "bg-brand-600 text-white shadow-sm hover:bg-brand-700"
+      : "border border-ink-200 bg-white text-ink-700 hover:border-ink-300 hover:bg-ink-50";
+  return (
+    <Link
+      href={href}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${styles}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Label + control; `hint` under it. */
+export function FormField({
+  label,
+  hint,
+  children,
+  className = "",
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1 block text-sm font-semibold text-ink-700">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-xs text-ink-400">{hint}</span>}
+    </label>
+  );
+}
+
+export function LoadingBlock() {
+  return (
+    <div className="flex justify-center py-16" role="status" aria-label="Carregando">
+      <span className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-r-transparent" />
+    </div>
+  );
+}

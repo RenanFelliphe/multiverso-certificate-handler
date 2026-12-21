@@ -14,6 +14,12 @@ terminal:
    aluno.
 3. **Agrupar PDFs** — junta PDFs na ordem escolhida (arrastar, ordenar por
    nome, duplicar, remover), com miniatura e nº de páginas de cada um.
+4. **Cadastros** (M4) — `/cursos` (lista com filtros na URL, `/cursos/novo`,
+   `/cursos/[id]` com as edições, `/cursos/[id]/editar`), `/alunos` (busca e
+   `/alunos/[id]` com edição dos dados) e, para owner,
+   `/configuracoes/listas` (origens, programas, áreas). A barra lateral
+   comum fica em `src/components/AppShell.tsx`; o cliente da API dos
+   cadastros, em `src/lib/catalog.ts`.
 
 As miniaturas e o texto das páginas são lidos no navegador com `pdfjs-dist`
 (o worker é copiado para `public/` por `scripts/copy-pdf-worker.mjs` antes

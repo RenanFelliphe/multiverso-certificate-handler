@@ -127,12 +127,12 @@ async function request(url: string, init: RequestInit = {}): Promise<Response> {
   return res;
 }
 
-async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await request(url, init);
   return (await res.json()) as T;
 }
 
-function jsonBody(method: string, value: unknown): RequestInit {
+export function jsonBody(method: string, value: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
 }
 
