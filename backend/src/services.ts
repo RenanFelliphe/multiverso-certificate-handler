@@ -4,7 +4,7 @@
 // see jobs/.
 
 import { parseStudentsCsv } from './csvReader';
-import { validateStudentLayout } from './certificateGenerator';
+import { validateStudentLayout } from './legacy/certificateGenerator';
 import type { CsvRowError, Student } from './types';
 
 export interface StudentRow extends Student {

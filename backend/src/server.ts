@@ -15,6 +15,8 @@
 // Registration (catalog/routes.ts): /api/lists, /api/courses, /api/editions,
 // /api/students.
 //
+// Persisted import (imports/routes.ts): /api/imports/analyze, /api/imports.
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -26,7 +28,7 @@ import { parseSplitConfig } from '@certificados/page-planner';
 import { audit } from './audit';
 import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
 import { catalogRouter } from './catalog/routes';
-import { generateCertificate } from './certificateGenerator';
+import { generateCertificate } from './legacy/certificateGenerator';
 import config from './config';
 import { createPostgresDb, type Db } from './db';
 import { translateDbError } from './dbErrors';
@@ -41,6 +43,7 @@ import { prepareSplit, splitHandler } from './jobs/splitJob';
 import { rateLimitPerUser } from './rateLimit';
 import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
 import { createServiceClient } from './supabase';
+import { importsRouter } from './imports/routes';
 
 export const JOB_HANDLERS = [generateHandler, splitHandler, mergeHandler];
 
@@ -259,6 +262,7 @@ export function createApp(deps: AppDeps): express.Express {
 
   // Registration: lists, courses, editions, students (catalog/routes.ts).
   app.use('/api', catalogRouter(deps.db));
+  app.use('/api', importsRouter(deps.db, upload));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });

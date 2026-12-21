@@ -10,8 +10,8 @@
 import fs from 'fs';
 import { PDFDocument, PDFFont, PDFPage, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import config from './config';
-import type { RgbColor, Student } from './types';
+import config from '../config';
+import type { RgbColor, Student } from '../types';
 
 interface Span {
   text: string;

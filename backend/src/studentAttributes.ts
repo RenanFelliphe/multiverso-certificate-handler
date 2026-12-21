@@ -32,7 +32,7 @@ const ok = <T>(value: T | null): Parsed<T> => ({ value });
 const invalid = <T>(): Parsed<T> => ({ value: null, invalid: true });
 
 /** Lowercase, no accents, only letters/digits separated by single spaces. */
-function key(raw: string): string {
+export function key(raw: string): string {
   return raw
     .normalize('NFD')
     .replace(/\p{M}/gu, '')

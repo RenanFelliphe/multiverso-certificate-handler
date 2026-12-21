@@ -4,7 +4,7 @@
 // one PDF per student, in a folder per course. One student failing doesn't
 // stop the job — it's listed in `failures`.
 
-import { generateCertificate } from '../certificateGenerator';
+import { generateCertificate } from '../legacy/certificateGenerator';
 import { UserError } from '../errors';
 import { parseStudentInput } from '../services';
 import type { Student } from '../types';

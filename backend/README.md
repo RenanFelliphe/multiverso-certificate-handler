@@ -89,7 +89,8 @@ certificate-generator/
 │   ├── reset.ts                   # comando `reset`
 │   ├── seed.ts                    # comando `seed`: carga inicial de listas e cursos
 │   ├── studentAttributes.ts       # normalização de cidade, UF, telefone, nascimento, gênero, escolaridade
-│   └── catalog/                   # cadastros (M4): listas, cursos, edições, alunos — rotas em routes.ts
+│   ├── catalog/                   # cadastros (M4): listas, cursos, edições, alunos — rotas em routes.ts
+│   └── imports/                   # importação persistida (M5): leitura CSV/.xlsx, regra de quem recebe, análise e gravação
 ├── tsconfig.json               # configuração do compilador TypeScript
 └── README.md
 ```
