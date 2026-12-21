@@ -4,8 +4,8 @@ import { useState } from "react";
 import Image from "next/image";
 import {
   analyzeCsv,
-  generateCertificates,
   previewCertificate,
+  startGenerateJob,
   type CsvAnalysis,
   type GenerateFormat,
   type GenerateResponse,
@@ -13,7 +13,9 @@ import {
   type StudentRow,
 } from "@/lib/api";
 import { Alert, Button, Card, DownloadButton, FailureList, FileDrop, Stat, StepTitle, fieldClass } from "./ui";
+import { JobStatus } from "./JobStatus";
 import { PdfPreviewModal } from "./PdfPreviewModal";
+import { useJobRunner } from "@/lib/jobs";
 
 function toStudent(row: StudentRow): Student {
   return {
@@ -48,7 +50,8 @@ export function GenerateFlow({ onGoToSeparate }: { onGoToSeparate?: () => void }
   const [error, setError] = useState<string | null>(null);
 
   const [format, setFormat] = useState<GenerateFormat>("merged");
-  const [generating, setGenerating] = useState(false);
+  const runner = useJobRunner("generate");
+  const generating = runner.busy;
   const [result, setResult] = useState<GenerateResponse | null>(null);
 
   const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
@@ -131,22 +134,25 @@ export function GenerateFlow({ onGoToSeparate }: { onGoToSeparate?: () => void }
     setPreview(null);
   };
 
+  // Runs as a chunked job (25 certificates per part); progress and errors
+  // are shown by <JobStatus>.
   const onGenerate = async () => {
-    setGenerating(true);
     setError(null);
     setResult(null);
+    const chosen = [...selected].sort((a, b) => a - b).map((i) => toStudent(students[i]));
     try {
-      const chosen = [...selected].sort((a, b) => a - b).map((i) => toStudent(students[i]));
-      setResult(await generateCertificates(chosen, format));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setGenerating(false);
+      const done = await runner.run(() => startGenerateJob(chosen, format));
+      setResult(done.result as unknown as GenerateResponse);
+    } catch {
+      // shown by <JobStatus>
     }
   };
 
+  const jobStatus = <JobStatus<GenerateResponse> runner={runner} onDone={setResult} />;
+
   return (
     <div className="space-y-6">
+      {!(analysis && students.length > 0) && jobStatus}
       <Card>
         <StepTitle
           number={1}
@@ -392,6 +398,8 @@ export function GenerateFlow({ onGoToSeparate }: { onGoToSeparate?: () => void }
             </Button>
             {selected.size === 0 && <span className="text-sm text-ink-500">Selecione pelo menos um aluno.</span>}
           </div>
+
+          <div className="mt-4">{jobStatus}</div>
 
           {error && analysis && (
             <div className="mt-4">

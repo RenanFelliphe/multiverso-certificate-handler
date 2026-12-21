@@ -5,6 +5,8 @@ import { GenerateFlow } from "@/components/GenerateFlow";
 import { SplitTool } from "@/components/SplitTool";
 import { MergeTool } from "@/components/MergeTool";
 import { Logo, MountainArt, PARTNERS } from "@/components/brand";
+import { UserMenu } from "@/components/UserMenu";
+import { RequireAuth } from "@/lib/auth";
 
 const SECTIONS = [
   {
@@ -43,7 +45,15 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 const JOURNEY = ["Planilha de aprovados", "PDF único", "Assinatura Certisign", "Certificado por aluno"];
 
-export default function Home() {
+export default function HomePage() {
+  return (
+    <RequireAuth>
+      <Home />
+    </RequireAuth>
+  );
+}
+
+function Home() {
   const [active, setActive] = useState<SectionId>("generate");
   const section = SECTIONS.find((s) => s.id === active)!;
 
@@ -97,6 +107,10 @@ export default function Home() {
           })}
         </nav>
 
+        <div className="border-t border-ink-100 px-4 py-3 lg:hidden">
+          <UserMenu />
+        </div>
+
         <div className="mt-auto hidden px-7 pb-7 lg:block">
           <MountainArt className="mb-5 h-16 w-full opacity-80" />
           <dl className="space-y-2 text-xs">
@@ -107,6 +121,9 @@ export default function Home() {
               </div>
             ))}
           </dl>
+          <div className="mt-6 border-t border-ink-100 pt-4">
+            <UserMenu />
+          </div>
         </div>
       </aside>
 

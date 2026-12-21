@@ -1,9 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { formatBytes, mergePdfs, type MergeResponse } from "@/lib/api";
+import { formatBytes, startMergeJob, type MergeResponse } from "@/lib/api";
+import { useJobRunner } from "@/lib/jobs";
 import { closePdf, openPdf, type PdfDoc } from "@/lib/pdf";
 import { PdfThumbnail } from "./PdfThumbnail";
+import { JobStatus } from "./JobStatus";
 import { Alert, Button, Card, DownloadButton, FileDrop, StepTitle, fieldClass } from "./ui";
 
 /** An uploaded file (uploaded once, however many times it's in the list). */
@@ -25,7 +27,8 @@ export function MergeTool() {
   const [sources, setSources] = useState<Source[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [outputName, setOutputName] = useState("certificados-unidos");
-  const [running, setRunning] = useState(false);
+  const runner = useJobRunner("merge");
+  const running = runner.busy;
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MergeResponse | null>(null);
   const nextId = useRef(1);
@@ -95,7 +98,6 @@ export function MergeTool() {
   const problems = sources.filter((s) => s.problem);
 
   const onRun = async () => {
-    setRunning(true);
     setError(null);
     setResult(null);
     try {
@@ -103,11 +105,11 @@ export function MergeTool() {
       const keys = [...new Set(items.map((i) => i.sourceKey))];
       const files = keys.map((key) => sources.find((s) => s.key === key)!.file);
       const order = items.map((i) => keys.indexOf(i.sourceKey));
-      setResult(await mergePdfs(files, order, outputName));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setRunning(false);
+      // Chunked job (10 files per part); progress and errors in <JobStatus>.
+      const done = await runner.run(() => startMergeJob(files, order, outputName));
+      setResult(done.result as unknown as MergeResponse);
+    } catch {
+      // shown by <JobStatus>
     }
   };
 
@@ -242,6 +244,9 @@ export function MergeTool() {
             )}
           </div>
 
+          <div className="mt-4">
+            <JobStatus<MergeResponse> runner={runner} onDone={setResult} />
+          </div>
           {error && (
             <div className="mt-4">
               <Alert kind="error">{error}</Alert>

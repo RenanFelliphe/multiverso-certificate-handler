@@ -36,6 +36,19 @@ pnpm dev:api           # http://localhost:4000
 pnpm dev:web           # http://localhost:3000
 ```
 
+**Login:** copie `frontend/.env.example` para `frontend/.env.local` com o
+endereço e a chave **anon** do Supabase. O navegador usa o Supabase só para
+entrar: `/login`, `/login/2fa` (código ou cadastro do aplicativo
+autenticador, obrigatório para owner), `/recuperar-senha` e `/conta`. A
+sessão ativa fica em `src/lib/auth.tsx`, que também encerra a sessão
+depois de 2 h sem atividade. Toda chamada à API leva o token
+(`src/lib/api.ts`).
+
+**Trabalhos em partes:** gerar, separar e agrupar usam `src/lib/jobs.ts`.
+Ele envia as partes uma por vez, mostra o progresso (`JobStatus`) e
+guarda o trabalho em andamento no `localStorage`. Se a aba fechar, a
+ferramenta oferece "Continuar" ao voltar.
+
 O navegador só fala com a interface: as chamadas para `/api/*` são
 repassadas para a API pelo próprio Next (`rewrites` em `next.config.ts`).
 Para apontar para outra API, defina `API_URL` (padrão

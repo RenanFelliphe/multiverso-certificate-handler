@@ -18,9 +18,11 @@ import {
   type SplitConfig,
   type SplitMode,
 } from "@certificados/page-planner";
-import { formatBytes, getConfig, splitPdf, type SplitResponse } from "@/lib/api";
+import { formatBytes, getConfig, startSplitJob, type SplitResponse } from "@/lib/api";
+import { useJobRunner } from "@/lib/jobs";
 import { closePdf, openPdf, readPageTexts, type PdfDoc } from "@/lib/pdf";
 import { PdfThumbnail } from "./PdfThumbnail";
+import { JobStatus } from "./JobStatus";
 import { Alert, Button, Card, DownloadButton, FileDrop, StepTitle, fieldClass } from "./ui";
 
 const ROLE_LABEL: Record<PageRole, string> = { split: "Separar", exclude: "Excluir", attach: "Anexar" };
@@ -64,7 +66,8 @@ export function SplitTool() {
   const [sheets, setSheets] = useState("2");
   const [presetNote, setPresetNote] = useState<{ kind: "info" | "warning"; text: string } | null>(null);
 
-  const [running, setRunning] = useState(false);
+  const runner = useJobRunner("split");
+  const running = runner.busy;
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SplitResponse | null>(null);
 
@@ -219,14 +222,13 @@ export function SplitTool() {
 
   const onRun = async () => {
     if (!file || !plan?.ok) return;
-    setRunning(true);
     clearResult();
     try {
-      setResult(await splitPdf(file, config));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setRunning(false);
+      // Chunked job (50 pages per part); progress and errors in <JobStatus>.
+      const done = await runner.run(() => startSplitJob(file, config));
+      setResult(done.result as unknown as SplitResponse);
+    } catch {
+      // shown by <JobStatus>
     }
   };
 
@@ -254,6 +256,11 @@ export function SplitTool() {
           {error && !doc && (
             <div className="mt-4">
               <Alert kind="error">{error}</Alert>
+            </div>
+          )}
+          {!(doc && file && plan) && (
+            <div className="mt-4">
+              <JobStatus<SplitResponse> runner={runner} onDone={setResult} />
             </div>
           )}
         </Card>
@@ -575,10 +582,11 @@ export function SplitTool() {
 
                 <div className="flex items-center gap-3">
                   <Button onClick={onRun} loading={running} disabled={!plan.ok}>
-                    {running ? "Separando... (pode levar alguns segundos)" : "Separar"}
+                    {running ? "Separando..." : "Separar"}
                   </Button>
                 </div>
 
+                <JobStatus<SplitResponse> runner={runner} onDone={setResult} />
                 {error && <Alert kind="error">{error}</Alert>}
                 {result && (
                   <Alert kind="success">
