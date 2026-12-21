@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Schema escrito e validado; ainda não aplicado no Supabase |
-| **Migrations** | [`20261221120000_initial_schema.sql`](../../prisma/migrations/20261221120000_initial_schema.sql) · [`20261221130000_courses_editions_tools.sql`](../../prisma/migrations/20261221130000_courses_editions_tools.sql) (edições, atributos, listas, apelidos, ferramentas — detalhes em [cursos-alunos-dashboards](../cursos-alunos-dashboards/design.md) e [ferramentas-pdf](../ferramentas-pdf/design.md)) |
+| **Migrations** | [`20261221120000_initial_schema.sql`](../../prisma/migrations/20261221120000_initial_schema.sql) · [`20261221130000_courses_editions_tools.sql`](../../prisma/migrations/20261221130000_courses_editions_tools.sql) (edições, atributos, listas, apelidos, ferramentas — detalhes em [cursos-alunos-dashboards](../cursos-alunos-dashboards/design.md) e [ferramentas-pdf](../ferramentas-pdf/design.md)) · [`20261222120000_import_selection.sql`](../../prisma/migrations/20261222120000_import_selection.sql) (regra de seleção salva no curso, seleção registrada na importação) |
 | **Plano de implementação** | [`plano-implementacao.md`](plano-implementacao.md) · ordem geral no [roteiro](../roteiro.md) |
 | **Relacionados** | [Arquitetura](../arquitetura/design.md) (partes, exclusão reversível, login) · [Navegação](../navegacao.md) |
 | **Última atualização** | 21/12/2026 |

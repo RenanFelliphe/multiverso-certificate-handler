@@ -14,7 +14,7 @@ Como sair do sistema sem estado atual para o descrito em
 | 2 | Infra da API (conexão, auth, permissões, auditoria) | ✅ ¹ |
 | 3 | Login no front | ✅ ¹ |
 | 4 | Cursos | ✅ |
-| 5 | Importação persistida | ⬜ |
+| 5 | Importação persistida | ✅ ³ |
 | 6 | Lotes de assinatura | ⬜ |
 | 7 | Retorno assinado (separação pelo mapa do lote) | ⬜ |
 | 8 | Consulta, download e cancelamento | ⬜ |
@@ -24,6 +24,9 @@ Como sair do sistema sem estado atual para o descrito em
 ¹ Código pronto e testado contra o schema real em Postgres em memória
 (21/12/2026); falta o teste de ponta a ponta com o Supabase de verdade,
 que depende da fase 1.
+
+³ Migration `20261222120000_import_selection.sql` ainda precisa ser
+aplicada no Supabase (👤).
 
 ² Conferido em 21/12/2026: migrations e buckets aplicados, cadastro
 aberto desligado, só Email, owner ativo com 2FA. Os ajustes do passo 4
@@ -154,34 +157,43 @@ ausente/inválido → 401; usuário inativo → 403; admin em rota de owner →
 **Testes** (`src/catalog/catalog.test.ts`): nome duplicado, carga só
 owner, filtros, curso excluído some e libera o nome, contadores. ✅
 
-## Fase 5 — Importação persistida ⬜
+## Fase 5 — Importação persistida ✅
 
-- [ ] `POST /api/imports/analyze` — lê o CSV, aplica `nameKey`/
+- [x] `POST /api/imports/analyze` — lê o CSV, aplica `nameKey`/
       `formatPersonName`/`courseKey` e classifica cada linha (nova, já
       emitido, carga diferente, possível homônimo, rejeitada + motivo).
       Não grava nada.
-- [ ] `POST /api/imports` — recebe as linhas confirmadas e as decisões de
+- [x] `POST /api/imports` — recebe as linhas confirmadas e as decisões de
       carga; em uma transação cria `imports`, faz upsert de `students` e
       cria `certificates` `pending` com a linha inteira do CSV em
       `source_data`. Conflito de unicidade em corrida
       (duas importações ao mesmo tempo) vira "já emitido", não erro 500.
-- [ ] `csvReader`: e-mail deixa de ser obrigatório; nome passa pelo tratamento;
+- [x] Leitor da importação (`src/imports/`, no lugar do `csvReader`, que
+      fica só para a ferramenta avulsa): e-mail deixa de ser obrigatório; nome passa pelo tratamento;
       lê atributos opcionais do aluno (cidade, UF, telefone, nascimento,
       gênero, escolaridade) com mapeamento de cabeçalhos e normalização
       (valor não reconhecido → vazio + aviso). CPF não vira campo do aluno.
-- [ ] **Edição obrigatória** por curso do arquivo (escolher ou criar);
+- [x] **Edição obrigatória** por curso do arquivo (escolher ou criar);
       data de conclusão ausente → data de fim da edição.
-- [ ] **Homônimos** (design §7): resolução por `name_key` + apelidos;
+- [x] **Homônimos** (design §7): resolução por `name_key` + apelidos;
       pergunta quando ambíguo; "nova pessoa" cria o próximo `homonym_seq`.
-- [ ] Aluno excluído (soft delete) não é reutilizado: cria novo + aviso.
-- [ ] **Seleção de quem recebe** antes da classificação: só as linhas do
+- [x] Aluno excluído (soft delete) não é reutilizado: cria novo + aviso.
+- [x] **Seleção de quem recebe** antes da classificação: só as linhas do
       grupo "Recebe" seguem para a importação
       ([cursos design §12](../cursos-alunos-dashboards/design.md)).
-- [ ] Front: a etapa "Confira os alunos" mostra a classificação e as
+- [x] Front: a etapa "Confira os alunos" mostra a classificação e as
       decisões de carga; botão "Importar".
 
-**Testes:** CSV com homônimo, curso inexistente, carga diferente, linha
-duplicada no mesmo CSV, reimportação do mesmo CSV (nada novo criado).
+**Testes** (`src/imports/imports.test.ts`, PGlite com as migrations reais;
+`src/imports/rules.test.ts` para o avaliador e a leitura): homônimo, apelido,
+aluno excluído, curso inexistente (com sugestão), carga diferente, linha
+duplicada no mesmo CSV, reimportação do mesmo CSV (nada novo criado),
+edição encerrada, regra salva e coluna sumida, .xlsx. ✅
+
+Notas: as duas rotas recebem a planilha de novo (multipart `file` +
+`options`); a confirmação reanalisa e só grava sem nada em Revisar nem
+escolha pendente. Migration `20261222120000_import_selection.sql`:
+`course_selection_rules` e `imports.file_format`/`sheet_name`/`selection`.
 
 ## Fase 6 — Lotes de assinatura ⬜
 

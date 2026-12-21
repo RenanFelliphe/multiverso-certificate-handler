@@ -380,8 +380,9 @@ vale mais que a regra e fica registrada. O botão mostra a contagem
 ### 12.6 Em aberto
 
 - Quem **não recebe** também é gravado na edição (status e motivo, para
-  taxa de aprovação nos dashboards)? Sem decisão; afeta o schema da
-  importação (banco fase 5).
+  taxa de aprovação nos dashboards)? Sem decisão. **Provisório (M5):** as
+  linhas que não recebem ficam na importação (`imports.selection`, com o
+  motivo), não na edição; gravar na edição seria uma tabela nova.
 
 ### 12.7 Fora do escopo
 

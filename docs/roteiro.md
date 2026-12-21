@@ -18,8 +18,8 @@ entrega algo utilizável. Fases entre parênteses apontam para os planos:
 | M2 | Ferramentas novas sem banco + base do código compartilhado | F1, F2, F3, T0 | ✅ ¹ |
 | M3 | Supabase no ar + API com login, 2FA e processamento em partes | B1, B2, B3, A§1, A§3 | ✅ ² |
 | M4 | Cadastros: cursos (atributos, listas), edições, alunos | B4, C1, C2 (cadastro) | ✅ ³ |
-| M5 | Importação persistida (CSV e .xlsx, edições, homônimos, seleção de quem recebe) | B5, C2 (importação), C3 | 🔜 |
-| M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | ⬜ |
+| M5 | Importação persistida (CSV e .xlsx, edições, homônimos, seleção de quem recebe) | B5, C2 (importação), C3 | ✅ ⁴ |
+| M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | 🔜 |
 | M7 | Emissão oficial: lote (com registro) e retorno assinado | B6, B7, T10 | ⬜ |
 | M8 | Consulta: páginas de curso e aluno, busca, segunda via, mesclar, excluir/restaurar | B8, C4, C5, C6, C7, A§2 | ⬜ |
 | M9 | Editor de templates | T5, T6, T7, T8, T9 | ⬜ |
@@ -62,6 +62,27 @@ Ficaram para depois: exclusão/restauração (owner, C10b — com os itens
 excluídos do M12), indicadores e tabela de certificados por edição (C4,
 M8), linha do tempo e mesclagem do aluno (C5/C7, M8). Ensino técnico não
 tem nível próprio no schema: conta como médio completo.
+
+⁴ M5 (21/12/2026): tela `/importar` e API `POST /api/imports/analyze` (não
+grava) + `POST /api/imports` (confirma numa transação), código em
+`backend/src/imports/`. CSV e .xlsx (aba escolhida, datas reais, porcentagem
+lida como 75), linha do cabeçalho detectada ou escolhida, mapa de cabeçalhos
+editável, edição por curso (criar na hora; encerrada bloqueia), seleção de
+quem recebe com regra montada pelo admin (número, opção, preenchida, data,
+pelo menos N/N%, média/soma, outra coluna, data da edição, grupos E/OU,
+frase ao vivo), Revisar quando não dá para avaliar, decisão manual por
+linha, linhas ignoradas, duplicadas (última/primeira/revisar), "já tem nesta
+edição" bloqueia, "refazendo" avisa, homônimos e apelidos, carga diferente
+com escolha, data ausente = fim da edição. Regra salva no curso com a
+assinatura dos cabeçalhos (religar quando uma coluna some). Migration nova
+`20261222120000_import_selection.sql` (**👤 aplicar no Supabase**).
+**Decisão provisória do §12.6:** quem não recebe fica registrado só na
+importação (`imports.selection`, com o motivo), não na edição. Datas de
+texto ambíguas (05/11/2026) pedem a escolha dia/mês ou mês/dia em vez de
+assumir o `M/D/AA` do Forms (Q2). A ferramenta avulsa "Emitir certificados"
+continua com o leitor antigo (`csvReader.ts`), sem banco. Testes do .xlsx
+usam planilha gerada pelo `exceljs`; falta conferir com uma exportada de
+verdade do Forms/Excel.
 
 ## Por que essa ordem
 

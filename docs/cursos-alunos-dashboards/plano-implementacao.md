@@ -13,8 +13,8 @@ A ordem geral está no [roteiro único](../roteiro.md).
 |---|---|---|---|
 | C0 | Migration (edições, atributos, listas, apelidos, histórico) | — | ✅ |
 | C1 | Listas gerenciadas + atributos de curso | Banco 4 | ✅ |
-| C2 | Edições + importação com edição | Banco 5 | 🔜 ¹ |
-| C3 | Importação de .xlsx | C2 | ⬜ |
+| C2 | Edições + importação com edição | Banco 5 | ✅ ¹ |
+| C3 | Importação de .xlsx | C2 | ✅ |
 | C4 | Página do curso | C2 | ⬜ |
 | C5 | Página do aluno + linha do tempo | C2 | ⬜ |
 | C6 | Busca global | C4, C5 | ⬜ |
@@ -24,7 +24,7 @@ A ordem geral está no [roteiro único](../roteiro.md).
 | C10 | Tela inicial de pendências | C9 | ⬜ |
 | C11 | Relatório da edição (PDF) | C4 | ⬜ |
 
-¹ Cadastro de edições (e de alunos) pronto no M4; a parte da importação vem no M5.
+¹ Cadastro de edições (e de alunos) pronto no M4; a importação no M5 (`backend/src/imports/`, tela `/importar`).
 
 ---
 
@@ -53,46 +53,49 @@ A ordem geral está no [roteiro único](../roteiro.md).
       visível só para owner; tela "Listas" (owner, `/configuracoes/listas`).
 - [x] Carga inicial das listas com os valores já conhecidos (`src/seed.ts`).
 
-## C2 — Edições e importação 🔜
+## C2 — Edições e importação ✅
 - [x] API: CRUD de edições, encerrar/reabrir, audit (`src/catalog/editions.ts`);
       front na página do curso. Excluir edição fica com a C10b.
 - [x] Cadastro de alunos: busca, perfil e correção de dados
       (`src/catalog/students.ts`, `/alunos`).
-- [ ] Importação: para cada curso do CSV, escolher/criar edição;
+- [x] Importação: para cada curso do CSV, escolher/criar edição;
       bloquear edição encerrada; classificação "já tem certificado em outra
       edição" (aviso, não bloqueio) e "já tem nesta edição" (bloqueio).
-- [ ] Resolver aluno por `students.name_key` **ou** `student_aliases`;
+- [x] Resolver aluno por `students.name_key` **ou** `student_aliases`;
       homônimos com escolha na conferência (banco design §7).
-- [ ] Atributos do aluno: mapa de sinônimos de cabeçalho + normalização
+- [x] Atributos do aluno: mapa de sinônimos de cabeçalho + normalização
       (design §5.1), com testes; vazio não apaga valor salvo.
-      (Normalização pronta e testada em `src/studentAttributes.ts`; falta o
-      mapa de cabeçalhos e o uso na importação.)
-- [ ] Data de conclusão ausente → fim da edição.
-- [ ] Ajustar `analyzeCsv`/fluxo de importação do plano do banco (fase 5).
-- [ ] **Seleção de quem recebe** (design §12):
-  - [ ] Leitura: linha do cabeçalho (detectar ou escolher), ignorar linhas
+      (`src/studentAttributes.ts` + mapa de cabeçalhos em `src/imports/fields.ts`.)
+- [x] Data de conclusão ausente → fim da edição.
+- [x] Fluxo de importação do plano do banco (fase 5): leitor novo em
+      `src/imports/`; o `analyzeCsv` antigo fica só para a ferramenta avulsa.
+- [x] **Seleção de quem recebe** (design §12):
+  - [x] Leitura: linha do cabeçalho (detectar ou escolher), ignorar linhas
         vazias, marcar linhas para ignorar, tipo deduzido por coluna,
         normalização de número/%/texto/vazio/data.
-  - [ ] Avaliador de regras puro (sem banco), com testes: número, opção,
+  - [x] Avaliador de regras puro (sem banco), com testes: número, opção,
         preenchida, data, "pelo menos N / N%"; média e soma; valor = outra
         coluna; valor = data da edição; grupos E/OU; resultado Recebe /
         Não recebe / Revisar com motivo.
-  - [ ] Verificações fixas: dados do certificado, linha duplicada (manter
+  - [x] Verificações fixas: dados do certificado, linha duplicada (manter
         última/primeira/revisar), já tem certificado nesta edição.
-  - [ ] Ajuste manual linha a linha (vale mais que a regra, registrado).
-  - [ ] Regra salva no curso com a assinatura dos cabeçalhos; coluna
+  - [x] Ajuste manual linha a linha (vale mais que a regra, registrado).
+  - [x] Regra salva no curso com a assinatura dos cabeçalhos; coluna
         ausente → religar antes de avançar; alteração auditada
         (migration nova).
-  - [ ] Front: tabela, construtor de regra, frase ao vivo, três grupos,
+  - [x] Front: tabela, construtor de regra, frase ao vivo, três grupos,
         botão "Importar N" bloqueado enquanto houver Revisar.
   - [ ] 👤 Decidir se quem não recebe é gravado na edição (design §12.6).
+        Provisório: fica só em `imports.selection.notReceived`, com o motivo.
 
-## C3 — .xlsx ⬜
-- [ ] Ler .xlsx com `exceljs` (primeira aba ou escolha); células de data
+## C3 — .xlsx ✅
+- [x] Ler .xlsx com `exceljs` (primeira aba ou escolha); células de data
       como data; mesmos mapeamentos de cabeçalho do CSV.
-- [ ] Porcentagem formatada no Excel (guardada como `0,75`) lida como 75
+- [x] Porcentagem formatada no Excel (guardada como `0,75`) lida como 75
       na seleção (design §12.1).
-- [ ] Testes com planilha real exportada do Forms/Excel.
+- [x] Testes com planilha gerada pelo `exceljs` (aba, datas reais, %, título
+      acima do cabeçalho).
+- [ ] 👤 Conferir com uma planilha real exportada do Forms/Excel.
 
 ## C4 — Página do curso ⬜
 - [ ] `GET /api/courses/:id` (atributos + indicadores) e
