@@ -1,0 +1,13 @@
+{
+  "name": "multiverso-certificate-handler",
+  "private": true,
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "build:packages": "pnpm --filter \"./packages/**\" run build",
+    "build": "pnpm build:packages && pnpm --filter backend --filter frontend run build",
+    "dev:api": "pnpm build:packages && pnpm --filter backend run dev",
+    "dev:web": "pnpm build:packages && pnpm --filter frontend run dev",
+    "test": "pnpm build:packages && pnpm -r --if-present run test",
+    "typecheck": "pnpm build:packages && pnpm -r --if-present run typecheck"
+  }
+}
