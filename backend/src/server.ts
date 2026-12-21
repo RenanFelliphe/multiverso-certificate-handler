@@ -12,6 +12,9 @@
 //   GET  /api/jobs/:id                     progress / result
 //   POST /api/jobs/:id/retry | /cancel
 //
+// Registration (catalog/routes.ts): /api/lists, /api/courses, /api/editions,
+// /api/students.
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -22,6 +25,7 @@ import multer from 'multer';
 import { parseSplitConfig } from '@certificados/page-planner';
 import { audit } from './audit';
 import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
+import { catalogRouter } from './catalog/routes';
 import { generateCertificate } from './certificateGenerator';
 import config from './config';
 import { createPostgresDb, type Db } from './db';
@@ -252,6 +256,9 @@ export function createApp(deps: AppDeps): express.Express {
       res.json(await deps.jobs.cancel(userOf(req), String(req.params.id)));
     })
   );
+
+  // Registration: lists, courses, editions, students (catalog/routes.ts).
+  app.use('/api', catalogRouter(deps.db));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });

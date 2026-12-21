@@ -86,7 +86,10 @@ certificate-generator/
 │   ├── pdfDecrypt.ts             # remove a criptografia do PDF assinado pelo Certisign (via qpdf)
 │   ├── separate.ts               # comando `separate` (e `separate --signed`)
 │   ├── merge.ts                   # comando `merge`
-│   └── reset.ts                   # comando `reset`
+│   ├── reset.ts                   # comando `reset`
+│   ├── seed.ts                    # comando `seed`: carga inicial de listas e cursos
+│   ├── studentAttributes.ts       # normalização de cidade, UF, telefone, nascimento, gênero, escolaridade
+│   └── catalog/                   # cadastros (M4): listas, cursos, edições, alunos — rotas em routes.ts
 ├── tsconfig.json               # configuração do compilador TypeScript
 └── README.md
 ```
@@ -437,6 +440,19 @@ trabalhos com mais de `JOB_RETENTION_DAYS` dias.
 | `POST /api/jobs/:id/assemble` | Junta as partes; o resultado traz o resumo e `download` (link assinado, 1 h) |
 | `GET /api/jobs/:id` | Progresso (`partsDone`/`partsTotal`, `nextPart`) e resultado |
 | `POST /api/jobs/:id/retry` · `/cancel` | Retoma um trabalho que falhou · cancela e apaga os arquivos |
+| `GET /api/lists` | As três listas gerenciadas (origens, programas, áreas), com o nº de cursos de cada item |
+| `POST /api/lists/:kind` · `PATCH /api/lists/:kind/:id` | **Owner.** `kind` = `sources` \| `programs` \| `areas`. Cria; renomeia ou desativa/reativa (`{ name?, active? }`) |
+| `GET /api/courses` | Cursos com contadores. Filtros: `q`, `source`, `program`, `area`, `level`, `modality`, `tag`, `status` (`active`/`inactive`) |
+| `POST /api/courses` · `GET`/`PATCH /api/courses/:id` | Cria, lê, edita (atributos, `active`). Mudar `defaultHours` de um curso existente: **owner** |
+| `GET`/`POST /api/courses/:id/editions` | Edições do curso (mais recente primeiro) · cria (modalidade padrão do curso se omitida) |
+| `GET`/`PATCH /api/editions/:id` · `POST …/close` · `…/reopen` | Lê, edita, encerra e reabre uma edição |
+| `GET /api/students` | Busca por nome (sem acento, também apelidos) ou e-mail; filtros `course`, `edition`; `page`/`pageSize` |
+| `GET`/`PATCH /api/students/:id` | Perfil (apelidos, certificados) · corrige nome, e-mail e atributos; renomear para o nome de outro aluno vira o homônimo seguinte, com aviso |
+
+Toda alteração de cadastro fica no audit log (telefone e nascimento só
+como “alterado”). **Carga inicial:** `pnpm --filter backend seed` cria as
+listas e os cursos que aparecem nos CSVs atuais. Pode rodar de novo: o que
+já existe não é tocado.
 
 Os testes (`pnpm test`) rodam a API de verdade sobre um Postgres em
 memória (PGlite) com as migrations reais e um Storage em memória. Não
