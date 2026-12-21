@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Design aprovado em conversa; implementação não iniciada |
 | **Plano de implementação** | [`plano-implementacao.md`](plano-implementacao.md) |
-| **Migration** | [`20261221130000_courses_editions_tools.sql`](../../supabase/migrations/20261221130000_courses_editions_tools.sql) |
+| **Migration** | [`20261221130000_courses_editions_tools.sql`](../../prisma/migrations/20261221130000_courses_editions_tools.sql) |
 | **Relacionados** | [Banco](../banco-de-dados/design.md) · [Templates](../templates/design.md) · [Ferramentas de PDF](../ferramentas-pdf/design.md) |
 | **Última atualização** | 21/12/2026 |
 

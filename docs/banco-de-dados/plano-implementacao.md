@@ -25,7 +25,7 @@ Como sair do sistema sem estado atual para o descrito em
 
 ## Fase 0 — Base ✅
 
-- [x] Migration `supabase/migrations/20261221120000_initial_schema.sql`
+- [x] Migration `prisma/migrations/20261221120000_initial_schema.sql`
       (tabelas, enums, índices, triggers, RLS, bucket).
 - [x] Validada em Postgres em memória (PGlite) simulando `auth`,
       `storage` e `extensions`: regras de unicidade, status, congelamento,
