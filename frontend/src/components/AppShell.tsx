@@ -33,6 +33,15 @@ const icon = (d: string) => (
   </svg>
 );
 
+const ISSUING: NavLink[] = [
+  {
+    href: "/importar",
+    label: "Importar",
+    hint: "Planilha → certificados pendentes",
+    icon: icon("M12 4v12m0 0-4-4m4 4 4-4M4 20h16"),
+  },
+];
+
 const REGISTRATION: NavLink[] = [
   {
     href: "/cursos",
@@ -130,6 +139,9 @@ export function AppShell({
         </div>
 
         <nav aria-label="Seções" className="flex gap-1 overflow-x-auto px-4 pb-3 lg:mt-2 lg:flex-col lg:gap-1 lg:px-4">
+          <GroupTitle>Emissão</GroupTitle>
+          {ISSUING.map(linkItem)}
+
           <GroupTitle>Ferramentas</GroupTitle>
           {TOOLS.map((t) => {
             const current = tool ? tool.active === t.id : false;
