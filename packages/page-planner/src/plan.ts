@@ -5,7 +5,7 @@
 
 import { compactPages, parseRanges, rangeToPages, resolvePageRef } from './pages.js';
 import { DETECTORS } from './detect.js';
-import type { PageAssignment, PageRule, PlannedFile, SplitConfig, SplitPlan } from './types.js';
+import type { PageAssignment, PageRef, PageRule, PlannedFile, SplitConfig, SplitPlan } from './types.js';
 
 export interface ResolvedRoles {
   roles: PageAssignment[];
@@ -71,6 +71,30 @@ export function rolesToRules(roles: PageAssignment[]): PageRule[] {
     i = j + 1;
   }
   return rules;
+}
+
+/**
+ * The rules to store in a preset (design §5.6–5.7), from the roles on
+ * screen. `relative`: page numbers counted from the end (`last`,
+ * `last-1`…), so the preset works on PDFs of other sizes. `tail`: an
+ * attached block equal to the detected Certisign block is stored as the
+ * detection itself (its size varies from PDF to PDF).
+ */
+export function rulesForPreset(
+  roles: PageAssignment[],
+  options: { relative?: boolean; tail?: { from: number; to: number } | null } = {}
+): PageRule[] {
+  const total = roles.length;
+  const ref = (page: number): PageRef => (!options.relative ? page : page === total ? 'last' : `last-${total - page}`);
+  return rolesToRules(roles).map((rule) => {
+    if (rule.select.kind !== 'pages') return rule;
+    const from = rule.select.from as number;
+    const to = (rule.select.to ?? rule.select.from) as number;
+    if (rule.role === 'attach' && options.tail && from === options.tail.from && to === options.tail.to) {
+      return { ...rule, select: { kind: 'detected', detector: 'certisign-tail' } };
+    }
+    return { ...rule, select: { kind: 'pages', from: ref(from), to: ref(to) } };
+  });
 }
 
 function labelFor(before: number[], content: number[], after: number[]): string {

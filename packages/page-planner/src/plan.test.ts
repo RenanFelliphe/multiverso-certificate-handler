@@ -11,6 +11,7 @@ import {
   resolveDetections,
   resolveRoles,
   rolesToRules,
+  rulesForPreset,
 } from './index.js';
 import type { PageRule, SplitConfig } from './index.js';
 
@@ -299,5 +300,37 @@ describe('reconhecimento pelo template', () => {
       course: 'Excel Avançado',
     });
     assert.equal(recognize('PROTOCOLO DE ASSINATURA(S)'), null);
+  });
+});
+
+describe('rulesForPreset', () => {
+  // 6 pages: page 1 excluded, 5-6 attached after (the Certisign block)
+  const roles = resolveRoles(6, [
+    { select: { kind: 'pages', from: 1 }, role: 'exclude' },
+    { select: { kind: 'pages', from: 5, to: 6 }, role: 'attach', position: 'after' },
+  ]).roles;
+
+  it('números fixos por padrão', () => {
+    assert.deepEqual(rulesForPreset(roles).map((r) => r.select), [
+      { kind: 'pages', from: 1, to: 1 },
+      { kind: 'pages', from: 5, to: 6 },
+    ]);
+  });
+
+  it('contadas a partir do fim funcionam num PDF de outro tamanho', () => {
+    const rules = rulesForPreset(roles, { relative: true });
+    assert.deepEqual(rules.map((r) => r.select), [
+      { kind: 'pages', from: 'last-5', to: 'last-5' },
+      { kind: 'pages', from: 'last-1', to: 'last' },
+    ]);
+    const other = resolveRoles(9, rules).roles;
+    assert.deepEqual(other.filter((r) => r.role === 'attach').map((r) => r.page), [8, 9]);
+    assert.equal(other[3].role, 'exclude');
+  });
+
+  it('bloco anexado igual ao detectado vira a detecção do Certisign', () => {
+    const rules = rulesForPreset(roles, { tail: { from: 5, to: 6 } });
+    assert.deepEqual(rules[1], { select: { kind: 'detected', detector: 'certisign-tail' }, role: 'attach', ownFile: false, position: 'after' });
+    assert.ok('config' in parseSplitConfig({ ...base(), rules }));
   });
 });

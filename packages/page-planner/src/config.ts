@@ -37,14 +37,8 @@ export const BUILTIN_PRESETS: BuiltinPreset[] = [
   {
     id: 'certisign',
     label: 'Retorno Certisign',
-    description: 'Anexa o bloco final do Certisign (protocolo + QR Code) a cada certificado; um arquivo por página.',
-    askSheets: false,
-    build: () => certisignPreset(1),
-  },
-  {
-    id: 'certisign-n',
-    label: 'Retorno Certisign — template de N folhas',
-    description: 'Igual ao anterior, para certificados com mais de uma folha.',
+    description:
+      'Anexa o bloco final do Certisign (protocolo + QR Code) a cada certificado; pede quantas páginas cada aluno tem (as do template: 1 no certificado padrão).',
     askSheets: true,
     build: (sheets) => certisignPreset(sheets),
   },

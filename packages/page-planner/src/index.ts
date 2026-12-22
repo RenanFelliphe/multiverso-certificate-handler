@@ -5,7 +5,7 @@
 
 export * from './types.js';
 export { compactPages, parseRanges, rangeToPages, resolvePageRef } from './pages.js';
-export { planSplit, resolveRoles, rolesToRules } from './plan.js';
+export { planSplit, resolveRoles, rolesToRules, rulesForPreset } from './plan.js';
 export { DETECTORS, detectCertisignTail, hasDetections, normalizeForSearch, resolveDetections } from './detect.js';
 export type { Detection } from './detect.js';
 export { baseNameOf, dedupeNames, nameFiles, sanitizeFileName, singleOutputName } from './naming.js';
