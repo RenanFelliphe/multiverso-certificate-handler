@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Logo, MountainArt, PARTNERS } from "@/components/brand";
+import { GlobalSearch } from "@/components/GlobalSearch";
 import { UserMenu } from "@/components/UserMenu";
 import { useMe } from "@/lib/auth";
 
@@ -45,6 +46,12 @@ const ISSUING: NavLink[] = [
     label: "Lotes de assinatura",
     hint: "PDF para o Certisign e retorno",
     icon: icon("M9 12l2 2 4-4M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"),
+  },
+  {
+    href: "/certificados",
+    label: "Certificados",
+    hint: "Todos, com filtros",
+    icon: icon("M12 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-3 2.5L8 22l4-2 4 2-1-4.5"),
   },
 ];
 
@@ -142,6 +149,10 @@ export function AppShell({
             Central de
             <br className="hidden lg:block" /> Certificados
           </p>
+        </div>
+
+        <div className="px-4 pb-2 lg:mt-2">
+          <GlobalSearch />
         </div>
 
         <nav aria-label="Seções" className="flex gap-1 overflow-x-auto px-4 pb-3 lg:mt-2 lg:flex-col lg:gap-1 lg:px-4">

@@ -151,7 +151,28 @@ export async function listCourses(filters: CourseFilters = {}): Promise<Course[]
   return (await json<{ items: Course[] }>(`/api/courses${query(filters)}`)).items;
 }
 
-export function getCourse(id: string): Promise<Course> {
+export interface Indicators {
+  certificates: number;
+  students: number;
+  byStatus: { pending: number; inSigning: number; signed: number; canceled: number };
+  signedHours: number;
+  daysToSign: number | null;
+}
+
+export interface CourseIndicators extends Indicators {
+  year: number;
+  yearCertificates: number;
+  annualGoal: number | null;
+}
+
+export interface EditionIndicators extends Indicators {
+  goal: number | null;
+  enrolled: number | null;
+  completionRate: number | null;
+}
+
+/** The course page answer also carries the indicators (C4). */
+export function getCourse(id: string): Promise<Course & { indicators?: CourseIndicators }> {
   return json(`/api/courses/${id}`);
 }
 
@@ -196,8 +217,8 @@ export interface EditionInput {
   enrolledCount: number | string | null;
 }
 
-export async function listEditions(courseId: string): Promise<Edition[]> {
-  return (await json<{ items: Edition[] }>(`/api/courses/${courseId}/editions`)).items;
+export async function listEditions(courseId: string): Promise<(Edition & { indicators?: EditionIndicators | null })[]> {
+  return (await json<{ items: (Edition & { indicators?: EditionIndicators | null })[] }>(`/api/courses/${courseId}/editions`)).items;
 }
 
 export function createEdition(courseId: string, input: EditionInput): Promise<Edition> {

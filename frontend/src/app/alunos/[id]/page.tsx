@@ -1,15 +1,18 @@
 "use client";
 
-// Student profile (M4 version): data, former names, certificates and the
-// form to correct the data. Timeline, merge and the certificate actions
-// arrive with M8.
+// Student profile (docs/cursos-alunos-dashboards/design.md §5): data,
+// former names, certificates with their actions, timeline, the form to
+// correct the data and, for the owner, merge and reversible deletion.
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
-import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Pill, Stat, fieldClass } from "@/components/ui";
-import { RequireAuth } from "@/lib/auth";
+import { CertificateActions } from "@/components/CertificateActions";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Timeline } from "@/components/Timeline";
+import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Modal, Pill, Stat, fieldClass } from "@/components/ui";
+import { RequireAuth, useMe } from "@/lib/auth";
 import {
   CERTIFICATE_STATUS,
   EDUCATION_LEVELS,
@@ -18,10 +21,21 @@ import {
   formatDate,
   formatHours,
   getStudent,
+  listStudents,
   updateStudent,
   type Student,
   type StudentInput,
+  type StudentSummary,
 } from "@/lib/catalog";
+import {
+  deleteItem,
+  mergePreview,
+  mergeStudents,
+  statusTone,
+  studentTimeline,
+  type MergePreview,
+  type TimelineEvent,
+} from "@/lib/certificates";
 
 export default function StudentPage() {
   return (
@@ -39,6 +53,10 @@ function StudentDetail() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [dialog, setDialog] = useState<"merge" | "delete" | null>(null);
+  const [timelineKey, setTimelineKey] = useState(0);
+  const me = useMe();
+  const router = useRouter();
 
   const load = useCallback(() => {
     getStudent(id).then(setStudent, (err: Error) => setError(err.message));
@@ -81,9 +99,21 @@ function StudentDetail() {
         }
         actions={
           !editing && (
-            <Button variant="secondary" onClick={() => setEditing(true)}>
-              Editar dados
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setEditing(true)}>
+                Editar dados
+              </Button>
+              {me.role === "owner" && (
+                <>
+                  <Button variant="secondary" onClick={() => setDialog("merge")}>
+                    Mesclar…
+                  </Button>
+                  <Button variant="ghost" onClick={() => setDialog("delete")}>
+                    Excluir
+                  </Button>
+                </>
+              )}
+            </>
           )
         }
       />
@@ -137,26 +167,224 @@ function StudentDetail() {
           ) : (
             <ul className="divide-y divide-ink-100 text-sm">
               {student.certificateList.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>
                     <Link href={`/cursos/${c.courseId}`} className="font-semibold text-ink-900 hover:text-brand-700 hover:underline">
                       {c.courseName}
                     </Link>
                     <span className="text-ink-500"> · {c.editionName} · {formatDate(c.completionDate)}</span>
                   </span>
-                  <span className="flex items-center gap-2">
-                    <Pill tone={c.status === "signed" ? "good" : c.status === "canceled" ? "muted" : "neutral"}>
-                      {CERTIFICATE_STATUS[c.status]}
-                    </Pill>
-                    <code className="text-xs text-ink-500">{c.verificationCode}</code>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Pill tone={statusTone(c.status)}>{CERTIFICATE_STATUS[c.status]}</Pill>
+                    <Link href={`/certificados/${c.id}`} className="font-mono text-xs text-ink-500 hover:text-brand-700 hover:underline">
+                      {c.verificationCode}
+                    </Link>
+                    <CertificateActions
+                      compact
+                      certificate={{ ...c, studentName: student.name }}
+                      onChanged={() => {
+                        load();
+                        setTimelineKey((k) => k + 1);
+                      }}
+                    />
                   </span>
                 </li>
               ))}
             </ul>
           )}
         </Card>
+
+        <Card>
+          <h2 className="mb-3 text-lg font-bold text-ink-900">Linha do tempo</h2>
+          <StudentTimeline id={student.id} refresh={timelineKey} />
+        </Card>
       </PageBody>
+
+      {dialog === "merge" && (
+        <MergeDialog
+          student={student}
+          onClose={() => setDialog(null)}
+          onMerged={(merged) => {
+            setDialog(null);
+            setStudent(merged);
+            setTimelineKey((k) => k + 1);
+          }}
+        />
+      )}
+      {dialog === "delete" && (
+        <ConfirmDialog
+          title="Excluir aluno"
+          confirmLabel="Excluir"
+          typeToConfirm={student.name}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await deleteItem("student", student.id);
+            router.push("/alunos");
+          }}
+        >
+          <p>
+            <strong>{student.name}</strong> some das listas, da busca, dos dashboards e das importações, e os{" "}
+            {student.certificates} certificado(s) dele ficam ocultos. É o atendimento a um pedido de exclusão de dados (LGPD).
+          </p>
+          <p>Dá para restaurar em Configurações › Itens excluídos.</p>
+        </ConfirmDialog>
+      )}
     </>
+  );
+}
+
+function StudentTimeline({ id, refresh }: { id: string; refresh: number }) {
+  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    studentTimeline(id).then(setEvents, (err: Error) => setError(err.message));
+  }, [id, refresh]);
+  if (error) return <Alert kind="error">{error}</Alert>;
+  if (!events) return <LoadingBlock />;
+  return <Timeline events={events} showCourse />;
+}
+
+/** Owner: find the duplicate, see what will happen, confirm by typing the name. */
+function MergeDialog({ student, onClose, onMerged }: { student: Student; onClose: () => void; onMerged: (s: Student) => void }) {
+  const [q, setQ] = useState(student.name);
+  const [found, setFound] = useState<StudentSummary[] | null>(null);
+  const [other, setOther] = useState<StudentSummary | null>(null);
+  const [preview, setPreview] = useState<MergePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    if (other) return;
+    const text = q.trim();
+    if (text.length < 2) return;
+    const timer = setTimeout(() => {
+      listStudents({ q: text, pageSize: 10 }).then(
+        (page) => setFound(page.items.filter((s) => s.id !== student.id)),
+        (err: Error) => setError(err.message)
+      );
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [q, other, student.id]);
+
+  useEffect(() => {
+    if (!other) return;
+    mergePreview(student.id, other.id).then(
+      (p) => (setPreview(p), setError(null)),
+      (err: Error) => setError(err.message)
+    );
+  }, [other, student.id]);
+
+  if (confirming && preview && other) {
+    return (
+      <ConfirmDialog
+        title="Confirmar mesclagem"
+        confirmLabel="Mesclar"
+        typeToConfirm={other.name}
+        onClose={() => setConfirming(false)}
+        onConfirm={async () => onMerged(await mergeStudents(student.id, other.id))}
+      >
+        <p>
+          O cadastro de <strong>{other.name}</strong> será apagado e seus {preview.moving} certificado(s) passam para{" "}
+          <strong>{student.name}</strong>. Não há desfazer automático.
+        </p>
+      </ConfirmDialog>
+    );
+  }
+
+  return (
+    <Modal title={`Mesclar com ${student.name}`} onClose={onClose}>
+      <div className="space-y-4 text-sm text-ink-700">
+        <p>
+          Use quando a mesma pessoa tem dois cadastros. <strong>{student.name}</strong> fica; o outro aluno é removido e o
+          nome dele vira apelido, para que as próximas importações caiam neste cadastro.
+        </p>
+        {!other ? (
+          <>
+            <FormField label="Buscar o cadastro duplicado">
+              <input className={`${fieldClass} w-full`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            </FormField>
+            {found && found.length === 0 && <p className="text-ink-500">Nenhum outro aluno encontrado.</p>}
+            <ul className="divide-y divide-ink-100">
+              {found?.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-3 py-2">
+                  <span>
+                    <span className="font-semibold text-ink-900">{s.name}</span>
+                    <span className="block text-xs text-ink-500">
+                      {[s.email, s.city, `${s.certificates} certificado(s)`].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <Button variant="secondary" onClick={() => setOther(s)}>
+                    Escolher
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : !preview ? (
+          error ? null : <LoadingBlock />
+        ) : (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                { title: "Fica", s: preview.kept },
+                { title: "É removido", s: preview.removed },
+              ].map(({ title, s }) => (
+                <div key={s.id} className="rounded-xl border border-ink-200 p-3">
+                  <p className="text-[11px] font-semibold tracking-wider text-ink-400 uppercase">{title}</p>
+                  <p className="font-semibold text-ink-900">{s.name}</p>
+                  <p className="text-xs text-ink-500">{[s.email, s.city].filter(Boolean).join(" · ") || "sem e-mail nem cidade"}</p>
+                  <ul className="mt-2 space-y-0.5 text-xs">
+                    {s.certificateList.map((c) => (
+                      <li key={c.id}>
+                        {c.courseName} · {c.editionName} · {CERTIFICATE_STATUS[c.status]}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            {preview.conflicts.length > 0 ? (
+              <Alert kind="error">
+                Os dois têm certificado ativo na mesma edição:{" "}
+                {preview.conflicts.map((c) => `${c.courseName} · ${c.editionName}`).join("; ")}. Cancele um deles antes de mesclar.
+              </Alert>
+            ) : (
+              <Alert kind="info">
+                <ul className="list-disc space-y-0.5 pl-5">
+                  <li>{preview.moving} certificado(s) passam para {preview.kept.name} (os assinados também; o texto assinado não muda).</li>
+                  {preview.newAliases.length > 0 && <li>Viram apelidos: {preview.newAliases.map((a) => `“${a}”`).join(", ")}.</li>}
+                  {preview.aliasSkipped && <li>{preview.aliasSkipped.charAt(0).toUpperCase() + preview.aliasSkipped.slice(1)}.</li>}
+                  {preview.filled.length > 0 && <li>Dados que faltavam e serão completados: {preview.filled.join(", ")}.</li>}
+                </ul>
+              </Alert>
+            )}
+          </div>
+        )}
+        {error && <Alert kind="error">{error}</Alert>}
+        <div className="flex gap-3">
+          {preview && (
+            <Button onClick={() => setConfirming(true)} disabled={preview.conflicts.length > 0}>
+              Continuar
+            </Button>
+          )}
+          {other && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setOther(null);
+                setPreview(null);
+                setError(null);
+              }}
+            >
+              Escolher outro
+            </Button>
+          )}
+          <Button variant="secondary" onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
