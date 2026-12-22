@@ -3,9 +3,9 @@
 // Course page (docs/cursos-alunos-dashboards/design.md §4): attributes and
 // indicators of the course, then the editions in collapsible sections,
 // most recent first, each with its indicators and its certificates. The
-// owner also deletes (reversibly) the course or an edition, and anyone
-// downloads the signed ones (ZIP) and exports the lists. Edition report
-// (PDF) and the link to the course dashboard arrive with M11.
+// owner also deletes (reversibly) the course or an edition.
+// ZIP download and list export (M10); edition report (PDF) and the link
+// to the course dashboard (M11).
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -32,6 +32,7 @@ import {
   type EditionIndicators,
 } from "@/lib/catalog";
 import { deleteItem, listCertificates, type CertificatePage } from "@/lib/certificates";
+import { downloadEditionReport } from "@/lib/analysis";
 
 type EditionRow = Edition & { indicators?: EditionIndicators | null };
 
@@ -69,6 +70,19 @@ function CourseDetail() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [refresh, setRefresh] = useState(0);
   const bulk = useBulkDownload();
+  const [reportBusy, setReportBusy] = useState<string | null>(null);
+
+  const report = async (editionId: string) => {
+    setReportBusy(editionId);
+    setError(null);
+    try {
+      await downloadEditionReport(editionId);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setReportBusy(null);
+    }
+  };
 
   const load = useCallback(
     () =>
@@ -172,6 +186,9 @@ function CourseDetail() {
               Baixar assinados (ZIP)
             </Button>
             <ExportButtons kind="certificates" filters={{ course: course.id }} label="Exportar certificados" />
+            <LinkButton href={`/dashboards/cursos?course=${course.id}&from=&to=`} variant="secondary">
+              Dashboard
+            </LinkButton>
             <LinkButton href={`/cursos/${course.id}/editar`} variant="secondary">
               Editar
             </LinkButton>
@@ -277,6 +294,9 @@ function CourseDetail() {
                           onClick={() => void bulk.start({ edition: e.id, label: `“${e.name}”` })}
                         >
                           Baixar assinados
+                        </Button>
+                        <Button variant="ghost" loading={reportBusy === e.id} onClick={() => void report(e.id)}>
+                          Relatório (PDF)
                         </Button>
                         <ExportButtons kind="certificates" filters={{ edition: e.id }} label="Lista" />
                         <Button variant="ghost" onClick={() => setEditing(e)}>

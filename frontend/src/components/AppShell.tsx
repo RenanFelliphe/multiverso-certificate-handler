@@ -55,6 +55,28 @@ const ISSUING: NavLink[] = [
   },
 ];
 
+const HOME: NavLink = {
+  href: "/",
+  label: "Início",
+  hint: "Pendências e atalhos",
+  icon: icon("M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"),
+};
+
+const ANALYSIS: NavLink[] = [
+  {
+    href: "/dashboards/cursos",
+    label: "Dashboard de cursos",
+    hint: "Metas, conclusão, distribuição",
+    icon: icon("M4 20V10M10 20V4M16 20v-7M22 20H2"),
+  },
+  {
+    href: "/dashboards/alunos",
+    label: "Dashboard de alunos",
+    hint: "Novos, perfil, horas",
+    icon: icon("M3 20h18M7 16v-4M12 16V8M17 16v-6"),
+  },
+];
+
 const HISTORY: NavLink = {
   href: "/ferramentas/historico",
   label: "Histórico",
@@ -138,7 +160,7 @@ export function AppShell({
 }) {
   const me = useMe();
   const pathname = usePathname();
-  const isCurrent = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isCurrent = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
   const settings = SETTINGS.filter((item) => !item.ownerOnly || me.role === "owner");
 
   const linkItem = (item: NavLink) => {
@@ -169,6 +191,8 @@ export function AppShell({
         </div>
 
         <nav aria-label="Seções" className="flex gap-1 overflow-x-auto px-4 pb-3 lg:mt-2 lg:flex-col lg:gap-1 lg:px-4">
+          {linkItem(HOME)}
+
           <GroupTitle>Emissão</GroupTitle>
           {ISSUING.map(linkItem)}
 
@@ -201,6 +225,9 @@ export function AppShell({
 
           <GroupTitle>Cadastros</GroupTitle>
           {REGISTRATION.map(linkItem)}
+
+          <GroupTitle>Análise</GroupTitle>
+          {ANALYSIS.map(linkItem)}
 
           {settings.length > 0 && <GroupTitle>Configurações</GroupTitle>}
           {settings.map(linkItem)}
