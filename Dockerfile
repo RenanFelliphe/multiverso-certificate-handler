@@ -26,7 +26,10 @@ COPY packages/ packages/
 COPY backend/ backend/
 RUN pnpm --filter "./packages/**" run build \
  && pnpm --filter backend run build \
- && pnpm --filter backend deploy --prod --legacy /out
+ && pnpm --config.inject-workspace-packages=true --filter backend deploy --prod /app
+# inject-workspace-packages: os pacotes @certificados/* entram COPIADOS em /app
+# (com --legacy viravam links para /repo/packages, que não existe na imagem final).
+# /app é o mesmo caminho do estágio final, então os links internos do pnpm valem lá.
 
 # ---- runtime: só o necessário para rodar ---------------------------------------
 FROM node:24-slim
@@ -37,7 +40,7 @@ RUN apt-get update \
 
 ENV NODE_ENV=production PORT=4000
 WORKDIR /app
-COPY --from=build --chown=node:node /out/ ./
+COPY --from=build --chown=node:node /app/ ./
 USER node
 
 EXPOSE 4000
