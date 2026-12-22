@@ -8,7 +8,7 @@ const API_URL = process.env.API_URL ?? "http://localhost:4000";
 const nextConfig: NextConfig = {
   reactCompiler: true,
   // Shared workspace packages (packages/*), compiled to ESM.
-  transpilePackages: ["@certificados/page-planner"],
+  transpilePackages: ["@certificados/page-planner", "@certificados/template-engine"],
   experimental: {
     // Splitting a large signed PDF can take a while; don't cut it off.
     proxyTimeout: 5 * 60 * 1000,

@@ -81,7 +81,9 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public code?: string
+    public code?: string,
+    /** The rest of the error answer (e.g. the problems that blocked a signing batch). */
+    public details: Record<string, unknown> = {}
   ) {
     super(message);
   }
@@ -97,7 +99,8 @@ export function setAuthFailureHandler(handler: ((error: ApiError) => void) | nul
   onAuthFailure = handler;
 }
 
-async function request(url: string, init: RequestInit = {}): Promise<Response> {
+/** Authenticated fetch; throws ApiError when the answer is not 2xx. */
+export async function request(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = await accessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -111,16 +114,18 @@ async function request(url: string, init: RequestInit = {}): Promise<Response> {
   if (!res.ok) {
     let message = `Erro ${res.status}`;
     let code: string | undefined;
+    let details: Record<string, unknown> = {};
     try {
       const body = await res.json();
       if (body?.error) message = body.error;
       if (typeof body?.code === "string") code = body.code;
+      if (body && typeof body === "object") details = body;
     } catch {
       if (res.status === 502 || res.status === 500) {
         message = "A API não respondeu. Verifique se ela está rodando (pnpm dev:api).";
       }
     }
-    const error = new ApiError(message.charAt(0).toUpperCase() + message.slice(1), res.status, code);
+    const error = new ApiError(message.charAt(0).toUpperCase() + message.slice(1), res.status, code, details);
     if ((res.status === 401 || res.status === 403) && code && AUTH_CODES.has(code)) onAuthFailure?.(error);
     throw error;
   }

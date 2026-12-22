@@ -71,6 +71,9 @@ importers:
       '@certificados/page-planner':
         specifier: workspace:*
         version: link:../packages/page-planner
+      '@certificados/template-engine':
+        specifier: workspace:*
+        version: link:../packages/template-engine
       '@supabase/supabase-js':
         specifier: ^2.120.1
         version: 2.120.1

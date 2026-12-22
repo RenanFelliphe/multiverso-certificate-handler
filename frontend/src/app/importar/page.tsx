@@ -12,7 +12,7 @@ import Link from "next/link";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
 import { EditionForm } from "@/components/EditionForm";
 import { RuleBuilder, completeRule } from "@/components/import/RuleBuilder";
-import { Alert, Button, Card, FileDrop, Modal, Pill, Spinner, Stat, StepTitle, fieldClass } from "@/components/ui";
+import { Alert, Button, Card, FileDrop, LinkButton, Modal, Pill, Spinner, Stat, StepTitle, fieldClass } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
 import { formatDate, formatHours, getCourse, listCourses, type Course } from "@/lib/catalog";
 import {
@@ -352,6 +352,23 @@ function CoursesStep({ analysis, options, set }: { analysis: ImportAnalysis; opt
               </p>
             )}
             {c.course && c.problem && c.problem !== "escolha a edição" && <p className="text-sm text-red-700">{c.problem}</p>}
+            {c.template && c.template.version !== null && (
+              <p className="text-xs text-ink-500">
+                Template: <span className="font-semibold text-ink-700">{c.template.name}</span> (versão {c.template.version})
+                {c.requiredColumns.length > 0 && (
+                  <>
+                    {" · colunas usadas: "}
+                    {c.requiredColumns.map((r, i) => (
+                      <span key={r.variable} className={r.present ? "" : r.optional ? "text-amber-700" : "font-semibold text-red-700"}>
+                        {i > 0 && ", "}
+                        {r.column}
+                        {!r.present && (r.optional ? " (ausente, usa o padrão)" : " (ausente)")}
+                      </span>
+                    ))}
+                  </>
+                )}
+              </p>
+            )}
           </div>
           {c.course && c.course.active && (
             <div className="flex items-center gap-2">
@@ -775,8 +792,11 @@ function ResultCard({ result, onAgain }: { result: ImportResult; onAgain: () => 
           </ul>
         </Alert>
       )}
-      <div className="mt-5">
-        <Button onClick={onAgain}>Importar outra planilha</Button>
+      <div className="mt-5 flex flex-wrap gap-3">
+        {result.created > 0 && <LinkButton href="/lotes/novo">Criar lote de assinatura</LinkButton>}
+        <Button variant={result.created > 0 ? "secondary" : "primary"} onClick={onAgain}>
+          Importar outra planilha
+        </Button>
       </div>
     </Card>
   );

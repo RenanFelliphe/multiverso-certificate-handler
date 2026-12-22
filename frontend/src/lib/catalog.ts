@@ -111,6 +111,8 @@ export interface Course {
   description: string | null;
   link: string | null;
   tags: string[];
+  /** Template the course issues with; null = it can't issue yet. */
+  template: { id: string; name: string; published: boolean } | null;
   editions: number;
   openEditions: number;
   certificates: number;

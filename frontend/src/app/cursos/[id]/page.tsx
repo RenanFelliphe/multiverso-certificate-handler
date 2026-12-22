@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { CourseTemplate } from "@/components/CourseTemplate";
 import { EditionForm } from "@/components/EditionForm";
 import { Alert, Button, Card, EmptyState, LinkButton, LoadingBlock, Modal, Pill, Stat } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
@@ -127,6 +128,8 @@ function CourseDetail() {
         </div>
 
         {error && <Alert kind="error">{error}</Alert>}
+
+        <CourseTemplate course={course} onChanged={() => void load()} />
 
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

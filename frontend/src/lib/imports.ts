@@ -128,6 +128,10 @@ export interface CourseInFile {
   editions: EditionOption[];
   edition: EditionOption | null;
   problem: string | null;
+  /** Template the chosen edition prints with (version null = never published). */
+  template: { id: string; name: string; version: number | null } | null;
+  /** Spreadsheet columns the template's variables read. */
+  requiredColumns: { variable: string; column: string; optional: boolean; present: boolean }[];
 }
 
 export interface Candidate {

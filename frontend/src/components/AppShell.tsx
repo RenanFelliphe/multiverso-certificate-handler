@@ -40,6 +40,12 @@ const ISSUING: NavLink[] = [
     hint: "Planilha → certificados pendentes",
     icon: icon("M12 4v12m0 0-4-4m4 4 4-4M4 20h16"),
   },
+  {
+    href: "/lotes",
+    label: "Lotes de assinatura",
+    hint: "PDF para o Certisign e retorno",
+    icon: icon("M9 12l2 2 4-4M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"),
+  },
 ];
 
 const REGISTRATION: NavLink[] = [
