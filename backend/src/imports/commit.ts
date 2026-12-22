@@ -16,6 +16,7 @@ import type { AuthUser } from '../auth';
 import { audit } from '../audit';
 import type { Db } from '../db';
 import { UserError } from '../errors';
+import type { ResourceLoader } from '../templates/resources';
 import { analyzeImport, sourceData, type AnalyzedRow, type ImportAnalysis, type ImportOptions } from './analyze';
 import { ruleColumns } from './rules';
 
@@ -97,9 +98,10 @@ export async function commitImport(
   db: Db,
   user: AuthUser,
   file: { buffer: Buffer; fileName: string },
-  options: ImportOptions
+  options: ImportOptions,
+  resources?: ResourceLoader
 ): Promise<ImportResult> {
-  const analysis: ImportAnalysis = await analyzeImport(db, file, options);
+  const analysis: ImportAnalysis = await analyzeImport(db, file, options, resources);
   if (!analysis.canImport) {
     throw new UserError(`a importação ainda não pode ser feita: ${analysis.blockers.join('; ')}`, 409, 'not_ready');
   }

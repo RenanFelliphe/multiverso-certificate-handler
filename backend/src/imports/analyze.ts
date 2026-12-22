@@ -17,11 +17,21 @@
 //      homonyms (same name with another e-mail, or several students with
 //      the name) need a choice; a deleted student isn't reused;
 //   5. hours different from the course default need a choice (default or
-//      the spreadsheet's, stored as hours_override).
+//      the spreadsheet's, stored as hours_override);
+//   6. the template (docs/templates/plano-implementacao.md, T10): the
+//      edition's (or the course's) published template is required; the
+//      columns its variables use must exist; every row that receives is
+//      laid out like the certificate will be — empty variable without a
+//      default or text that doesn't fit → review, with the reason.
 //
 // The import (commit.ts) runs this again on the same file and options,
 // and only proceeds when nothing is left in review or undecided.
 
+import { headerKey, requiredColumns, resolveVariables } from '@certificados/template-engine';
+import { prepareCertificate } from '../templates/render';
+import type { ResourceLoader, TemplateResources } from '../templates/resources';
+import { editionTemplates } from '../templates/service';
+import { systemValuesOf } from '../templates/systemValues';
 import type { Db } from '../db';
 import { UserError } from '../errors';
 import { courseKey, formatPersonName, nameKey } from '../nameNormalizer';
@@ -186,6 +196,10 @@ export interface CourseInFile {
   editions: EditionOption[];
   edition: EditionOption | null;
   problem: string | null;
+  /** Template the chosen edition prints with (version null = never published). */
+  template: { id: string; name: string; version: number | null } | null;
+  /** Spreadsheet columns the template's variables read. */
+  requiredColumns: { variable: string; column: string; optional: boolean; present: boolean }[];
 }
 
 export interface Candidate {
@@ -307,7 +321,9 @@ function formatHours(hours: number): string {
 export async function analyzeImport(
   db: Db,
   file: { buffer: Buffer; fileName: string },
-  options: ImportOptions
+  options: ImportOptions,
+  /** Fonts and images of the templates; without them only the variables are checked. */
+  resources?: ResourceLoader
 ): Promise<ImportAnalysis> {
   const grid = await readGrid(file.buffer, file.fileName, options.sheet);
   const table: Table = buildTable(grid, options.headerRow);
@@ -420,6 +436,8 @@ export async function analyzeImport(
       editions,
       edition,
       problem,
+      template: null,
+      requiredColumns: [],
     };
   };
   if (courseColumn) {
@@ -440,6 +458,39 @@ export async function analyzeImport(
   } else {
     blockers.push('a planilha não tem coluna de curso: escolha o curso destes alunos');
   }
+  // Template of each chosen edition (T10) ---------------------------------
+  const chosenIds = [...chosenEdition.values()].map((e) => e.id);
+  const templates = await editionTemplates(db, chosenIds);
+  const editionInfo = new Map(
+    (
+      await db.query<{ id: string; city: string | null; modality: string; instructors: string | null }>(
+        'select id, city, modality, instructors from public.editions where id = any($1::uuid[])',
+        [chosenIds]
+      )
+    ).map((e) => [e.id, e])
+  );
+  const headerKeys = new Set(table.columns.map(headerKey));
+  for (const c of courses) {
+    if (!c.course || c.problem) continue;
+    const edition = chosenEdition.get(c.course.id);
+    if (!edition) continue;
+    const t = templates.get(edition.id);
+    if (!t) {
+      c.problem = 'o curso não tem template: escolha um na página do curso para poder emitir';
+      continue;
+    }
+    c.template = { id: t.templateId, name: t.templateName, version: t.version?.number ?? null };
+    if (!t.version) {
+      c.problem = `o template "${t.templateName}" ainda não foi publicado`;
+      continue;
+    }
+    c.requiredColumns = requiredColumns(t.version.document).map((r) => ({ ...r, present: headerKeys.has(headerKey(r.column)) }));
+    for (const r of c.requiredColumns.filter((r) => !r.present && !r.optional)) {
+      // the rows that receive go to review with the same reason
+      warnings.push(`${c.course.name}: a planilha não tem a coluna "${r.column}", usada pela variável {${r.variable}} do template`);
+    }
+  }
+
   for (const c of courses) {
     if (c.problem && c.course) blockers.push(`${c.course.name}: ${c.problem}`);
   }
@@ -798,6 +849,59 @@ export async function analyzeImport(
       if (!choice) {
         row.warnings.push(`carga da planilha (${formatHours(fileHours)}) diferente da padrão do curso (${formatHours(defaultHours)})`);
       }
+    }
+  }
+
+  // The certificate itself, laid out with the template (T10) ---------------
+  // Placeholders stand for what only exists later (verification code,
+  // registration number); the batch checks again with the real values.
+  const loaded = new Map<string, Promise<TemplateResources>>();
+  for (const row of analyzed) {
+    if (row.status !== 'receive' || !row.data.editionId || !row.data.completionDate || !row.data.courseName) continue;
+    const template = templates.get(row.data.editionId);
+    const edition = chosenEdition.get(row.data.courseId!);
+    if (!template?.version || !edition) continue;
+    const info = editionInfo.get(edition.id);
+    const system = systemValuesOf(
+      {
+        studentName: row.data.name,
+        studentEmail: row.data.email,
+        studentCity: row.data.attributes.city ?? null,
+        studentState: row.data.attributes.state ?? null,
+        courseName: row.data.courseName,
+        hours: row.data.hoursOverride ?? row.data.defaultHours ?? 0,
+        completionDate: row.data.completionDate,
+        verificationCode: null,
+        registrationLabel: null,
+        edition: {
+          name: edition.name,
+          startsOn: edition.startsOn,
+          endsOn: edition.endsOn,
+          city: info?.city ?? null,
+          modality: info?.modality ?? '',
+          instructors: info?.instructors ?? null,
+        },
+      },
+      { preview: true }
+    );
+    const input = { system, row: sourceData(table.columns, row) };
+    const doc = template.version.document;
+    let problems: string[];
+    if (resources) {
+      let res = loaded.get(template.version.id);
+      if (!res) {
+        res = resources.load(doc);
+        loaded.set(template.version.id, res);
+      }
+      problems = prepareCertificate(doc, await res, input).problems;
+    } else {
+      problems = resolveVariables(doc, input).problems.map((p) => p.message);
+    }
+    if (problems.length > 0) {
+      row.status = 'review';
+      row.reason = `certificado (template "${template.templateName}"): ${problems.join(' · ')}`;
+      row.decidedBy = 'check';
+      row.pending = [];
     }
   }
 

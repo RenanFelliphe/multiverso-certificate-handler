@@ -20,6 +20,10 @@
 // Templates (templates/routes.ts): /api/templates, /api/template-assets,
 // /api/fonts, /api/courses/:id/template, /api/editions/:id/template.
 //
+// Signing batches (batches/routes.ts): /api/signing-batches — create from
+// pending certificates, single PDF (job batch_generate), signed return
+// (job signed_return), cancel (owner).
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -48,8 +52,25 @@ import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
 import { createServiceClient } from './supabase';
 import { importsRouter } from './imports/routes';
 import { templatesRouter } from './templates/routes';
+import { dbResources } from './templates/resources';
+import { batchGenerateHandler } from './batches/generateJob';
+import { batchesRouter } from './batches/routes';
+import { signedReturnHandler } from './batches/signedJob';
 
-export const JOB_HANDLERS = [generateHandler, splitHandler, mergeHandler];
+/**
+ * Every kind of chunked job: the tools and the signing batch work
+ * (database + buckets).
+ */
+export function jobHandlers(deps: { db: Db; certificateFiles: FileStore; templateFiles: FileStore }) {
+  const resources = dbResources(deps.db, deps.templateFiles);
+  return [
+    generateHandler,
+    splitHandler,
+    mergeHandler,
+    batchGenerateHandler({ db: deps.db, certificateFiles: deps.certificateFiles, resources }),
+    signedReturnHandler({ db: deps.db, certificateFiles: deps.certificateFiles }),
+  ];
+}
 
 export interface AppDeps {
   db: Db;
@@ -61,6 +82,8 @@ export interface AppDeps {
   jobRetentionDays: number;
   /** Bucket `template-assets`: images, PDF backgrounds and fonts of the templates. */
   templateFiles: FileStore;
+  /** Bucket `certificates`: batch PDFs, signed returns and final certificates. */
+  certificateFiles: FileStore;
 }
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
@@ -268,8 +291,19 @@ export function createApp(deps: AppDeps): express.Express {
 
   // Registration: lists, courses, editions, students (catalog/routes.ts).
   app.use('/api', catalogRouter(deps.db));
-  app.use('/api', importsRouter(deps.db, upload));
+  app.use('/api', importsRouter(deps.db, upload, dbResources(deps.db, deps.templateFiles)));
   app.use('/api', templatesRouter(deps.db, deps.templateFiles, upload));
+  app.use(
+    '/api',
+    batchesRouter({
+      db: deps.db,
+      jobs: deps.jobs,
+      certificateFiles: deps.certificateFiles,
+      resources: dbResources(deps.db, deps.templateFiles),
+      chunkSize: deps.chunkSizes.generate,
+      upload,
+    })
+  );
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
@@ -287,7 +321,7 @@ export function createApp(deps: AppDeps): express.Express {
     const known = err instanceof UserError ? err : translateDbError(err);
     if (known) {
       if (known.status >= 500) console.error(err);
-      res.status(known.status).json({ error: known.message, ...(known.code ? { code: known.code } : {}) });
+      res.status(known.status).json({ ...(known.details ?? {}), error: known.message, ...(known.code ? { code: known.code } : {}) });
       return;
     }
     if (err instanceof SyntaxError) {
@@ -335,10 +369,11 @@ async function main(): Promise<void> {
   if (owners === 0) console.warn('AVISO: nenhum owner ativo em public.profiles — veja a fase 1 do plano do banco.');
 
   const templateFiles = supabaseFileStore(supabase, 'template-assets');
+  const certificateFiles = supabaseFileStore(supabase, 'certificates');
   const jobs = createJobEngine({
     repository: dbJobRepository(db),
     store: supabaseFileStore(supabase, 'tool-outputs'),
-    handlers: JOB_HANDLERS,
+    handlers: jobHandlers({ db, certificateFiles, templateFiles }),
   });
 
   const app = createApp({
@@ -350,6 +385,7 @@ async function main(): Promise<void> {
     rateLimitPerMinute: env.rateLimitPerMinute,
     jobRetentionDays: env.jobRetentionDays,
     templateFiles,
+    certificateFiles,
   });
 
   // Abandoned/old jobs: at startup and daily.

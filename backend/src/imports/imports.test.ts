@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import ExcelJS from 'exceljs';
 import { nameKey } from '../nameNormalizer';
 import { startTestApp, type TestApp } from '../testing/testApp';
+import { seedTemplates } from '../templates/seed';
 
 describe('importação', () => {
   let t: TestApp;
@@ -38,6 +39,8 @@ describe('importação', () => {
   before(async () => {
     t = await startTestApp();
     admin = t.login(await t.db.createUser({ role: 'admin', name: 'Ana Admin' }));
+    // the default template: new courses are linked to it
+    await seedTemplates(t.db, t.templateStore);
     ia = await post('/api/courses', { name: 'IA para Educadores', defaultHours: 8, defaultModality: 'live_online' });
     excel = await post('/api/courses', { name: 'Excel Básico', defaultHours: 10, defaultModality: 'in_person' });
     novIa = await post(`/api/courses/${ia.id}/editions`, { name: 'Turma Nov/2026', startsOn: '2026-11-01', endsOn: '2026-11-30' });
@@ -383,5 +386,70 @@ describe('importação', () => {
     assert.match(badRule.body.error, /regra de seleção/);
     const noFile = await t.call('/api/imports/analyze', { method: 'POST', token: admin, body: new FormData() });
     assert.equal(noFile.status, 400);
+  });
+
+  it('template do curso (T10): sem template bloqueia; coluna exigida ausente ou vazia e texto que não cabe vão para revisar', async () => {
+    const libras = await post('/api/courses', { name: 'Libras Básico', defaultHours: 20, defaultModality: 'in_person' });
+    const turma = await post(`/api/courses/${libras.id}/editions`, { name: 'Turma A', startsOn: '2026-11-01', endsOn: '2026-11-30' });
+    assert.equal(libras.template?.published, true); // linked to the default template on creation
+
+    // A template that prints the CPF, from a spreadsheet column (no default).
+    const style = { fontFamily: 'Montserrat', fontSize: 14, color: '#333333' };
+    const document = {
+      schemaVersion: 1,
+      variables: [{ name: 'cpf', label: 'CPF', source: { kind: 'column', column: 'CPF' } }],
+      pages: [
+        {
+          id: 'p1',
+          elements: [
+            {
+              id: 'texto',
+              name: 'Texto',
+              type: 'text',
+              x: 60,
+              y: 100,
+              width: 700,
+              height: 80,
+              style,
+              paragraphs: [{ runs: [{ variable: 'nome' }, { text: ', CPF ' }, { variable: 'cpf' }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const template = await post('/api/templates', { name: 'Com CPF', document });
+    const published = await t.call(`/api/templates/${template.id}/publish`, { method: 'POST', token: admin, json: {} });
+    assert.equal(published.status, 201, JSON.stringify(published.body));
+    const link = await t.call(`/api/courses/${libras.id}/template`, { method: 'PUT', token: admin, json: { templateId: template.id } });
+    assert.equal(link.status, 200, JSON.stringify(link.body));
+    const options = { courseId: libras.id, editions: { [libras.id]: turma.id }, saveRule: false };
+
+    const noColumn = (await analyze('Nome\nAna Souza\nBia Reis', options)).body;
+    assert.deepEqual(noColumn.courses[0].template, { id: template.id, name: 'Com CPF', version: 1 });
+    assert.deepEqual(noColumn.courses[0].requiredColumns, [{ variable: 'cpf', column: 'CPF', optional: false, present: false }]);
+    assert.ok(noColumn.warnings.some((w: string) => w.includes('não tem a coluna "CPF"')));
+    assert.ok(noColumn.rows.every((r: any) => r.status === 'review' && r.reason.includes('{cpf}')));
+    assert.equal(noColumn.canImport, false);
+
+    const withColumn = (await analyze('Nome;CPF\nAna Souza;123.456.789-00\nBia Reis;', options)).body;
+    assert.equal(withColumn.courses[0].requiredColumns[0].present, true);
+    assert.equal(withColumn.rows[0].status, 'receive');
+    assert.equal(withColumn.rows[1].status, 'review');
+    assert.match(withColumn.rows[1].reason, /\{cpf\} está vazia/);
+
+    // Default template: a name too long for the box.
+    await t.call(`/api/courses/${libras.id}/template`, { method: 'PUT', token: admin, json: { templateId: libras.template.id } });
+    const longName = 'Maria Aparecida dos Santos Cavalcante de Albuquerque Figueiredo Bragança Orleans e Silva '.repeat(4).trim();
+    const long = (await analyze(`Nome\n${longName}\nAna Souza`, options)).body;
+    assert.equal(long.rows[0].status, 'review');
+    assert.match(long.rows[0].reason, /não cabe/);
+    assert.equal(long.rows[1].status, 'receive');
+
+    // No template at all.
+    await t.call(`/api/courses/${libras.id}/template`, { method: 'PUT', token: admin, json: { templateId: null } });
+    const none = (await analyze('Nome\nAna Souza', options)).body;
+    assert.match(none.courses[0].problem, /não tem template/);
+    assert.equal(none.rows[0].status, 'review');
+    assert.equal(none.canImport, false);
   });
 });

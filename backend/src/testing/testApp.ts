@@ -9,7 +9,7 @@ import { dbProfileStore, type VerifiedToken } from '../auth';
 import { memoryFileStore } from '../fileStore';
 import { createJobEngine, type JobHandler } from '../jobs/engine';
 import { dbJobRepository } from '../jobs/repository';
-import { createApp, JOB_HANDLERS } from '../server';
+import { createApp, jobHandlers } from '../server';
 import { createTestDb, type TestDb } from './testDb';
 
 export interface TestApp {
@@ -17,6 +17,8 @@ export interface TestApp {
   store: ReturnType<typeof memoryFileStore>;
   /** The template-assets bucket. */
   templateStore: ReturnType<typeof memoryFileStore>;
+  /** The certificates bucket (batch PDFs, signed certificates). */
+  certificateStore: ReturnType<typeof memoryFileStore>;
   url: string;
   /** Registers a token for the user and returns it. */
   login(userId: string, claims?: Partial<Omit<VerifiedToken, 'userId'>>): string;
@@ -31,6 +33,7 @@ export async function startTestApp(
   const db = await createTestDb();
   const store = memoryFileStore();
   const templateStore = memoryFileStore();
+  const certificateStore = memoryFileStore();
   const tokens = new Map<string, VerifiedToken>();
   const now = options.now ?? Date.now;
   const chunk = options.chunk ?? 2;
@@ -46,7 +49,7 @@ export async function startTestApp(
     jobs: createJobEngine({
       repository: dbJobRepository(db),
       store,
-      handlers: options.handlers ?? JOB_HANDLERS,
+      handlers: options.handlers ?? jobHandlers({ db, certificateFiles: certificateStore, templateFiles: templateStore }),
       now,
     }),
     maxUploadMb: 50,
@@ -54,6 +57,7 @@ export async function startTestApp(
     rateLimitPerMinute: options.rateLimitPerMinute ?? 10_000,
     jobRetentionDays: 7,
     templateFiles: templateStore,
+    certificateFiles: certificateStore,
   });
 
   const server: Server = await new Promise((resolve) => {
@@ -66,6 +70,7 @@ export async function startTestApp(
     db,
     store,
     templateStore,
+    certificateStore,
     url,
     login(userId, claims = {}) {
       counter += 1;

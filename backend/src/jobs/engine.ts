@@ -52,6 +52,18 @@ export interface JobHandler<I = unknown> {
   kind: JobKind;
   processPart(job: JobRecord<I>, index: number, files: JobFiles): Promise<PartOutput>;
   assemble(job: JobRecord<I>, files: JobFiles): Promise<AssembleOutput>;
+  /** false: a failed job can't be continued with "tentar de novo" (start over instead). Default true. */
+  retryable?: boolean;
+  /** false: the job routes can't cancel it (e.g. it belongs to a signing batch). Default true. */
+  cancelable?: boolean;
+  /** true: anyone logged in may follow and continue it (batch work), not only who started it. */
+  shared?: boolean;
+  /**
+   * Called (best effort: errors are only logged) when the job failed for
+   * good or was canceled, to undo what the parts did outside the job's own
+   * files — cancel the batch, remove the certificates already uploaded…
+   */
+  onAbort?(job: JobRecord<I>, reason: 'failed' | 'canceled'): Promise<void>;
 }
 
 /** What a kind-specific `prepare…` function produces from the request. */
@@ -61,6 +73,8 @@ export interface PreparedJob<I = unknown> {
   chunkSize: number;
   partsTotal: number;
   inputFiles?: { name: string; bytes: Uint8Array; contentType: string }[];
+  /** Signing batch the job works on (processing_jobs.batch_id). */
+  batchId?: string;
 }
 
 export interface JobEngineOptions {
@@ -108,7 +122,7 @@ export function createJobEngine(options: JobEngineOptions) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new UserError('trabalho não encontrado', 404, 'not_found');
     const job = await repository.get(id);
     if (!job) throw new UserError('trabalho não encontrado', 404, 'not_found');
-    assertOwnerOrSelf(user, job.createdBy);
+    if (!handlers.get(job.kind)?.shared) assertOwnerOrSelf(user, job.createdBy);
     return job;
   }
 
@@ -117,6 +131,16 @@ export function createJobEngine(options: JobEngineOptions) {
     const updated = await repository.update(id, fn);
     if (!updated) throw new UserError('trabalho não encontrado', 404, 'not_found');
     return updated;
+  }
+
+  async function abort(job: JobRecord, reason: 'failed' | 'canceled'): Promise<void> {
+    const handler = handlers.get(job.kind);
+    if (!handler?.onAbort) return;
+    try {
+      await handler.onAbort(job, reason);
+    } catch (err) {
+      console.error(`ao desfazer o trabalho ${job.id} (${reason}): ${errorMessage(err)}`);
+    }
   }
 
   async function removeQuietly(paths: string[]): Promise<void> {
@@ -192,6 +216,7 @@ export function createJobEngine(options: JobEngineOptions) {
           chunkSize: prepared.chunkSize,
           partsTotal: prepared.partsTotal,
           createdBy: user.id,
+          batchId: prepared.batchId ?? null,
         });
         return view(job);
       } catch (err) {
@@ -249,19 +274,17 @@ export function createJobEngine(options: JobEngineOptions) {
         }
       } catch (err) {
         const message = errorMessage(err);
-        await update(id, (job) => {
-          const attempts = job.parts[index].attempts;
-          const exhausted = attempts >= MAX_ATTEMPTS;
+        const failed = await update(id, (job) => {
+          const exhausted = job.parts[index].attempts >= MAX_ATTEMPTS && job.status === 'running';
           return {
-            value: null,
+            value: exhausted,
             patch: {
               parts: setPart(job, index, { status: 'failed', error: message, startedAt: null }),
-              ...(exhausted && job.status === 'running'
-                ? { status: 'failed', error: `parte ${index + 1} de ${job.partsTotal}: ${message}` }
-                : {}),
+              ...(exhausted ? { status: 'failed', error: `parte ${index + 1} de ${job.partsTotal}: ${message}` } : {}),
             },
           };
         });
+        if (failed.value) await abort(failed.job, 'failed');
         throw err instanceof UserError ? err : new UserError(`parte ${index + 1}: ${message}`, 500, 'part_failed');
       }
 
@@ -319,7 +342,11 @@ export function createJobEngine(options: JobEngineOptions) {
         result = { summary: output.summary, file };
       } catch (err) {
         const message = errorMessage(err);
-        await update(id, () => ({ value: null, patch: { status: 'failed', error: `ao juntar o resultado: ${message}` } }));
+        const failed = await update(id, () => ({
+          value: null,
+          patch: { status: 'failed', error: `ao juntar o resultado: ${message}` },
+        }));
+        await abort(failed.job, 'failed');
         throw err instanceof UserError ? err : new UserError(`ao juntar o resultado: ${message}`, 500, 'assemble_failed');
       }
 
@@ -339,7 +366,10 @@ export function createJobEngine(options: JobEngineOptions) {
     },
 
     async retry(user: AuthUser, id: string): Promise<JobView> {
-      await load(user, id);
+      const loaded = await load(user, id);
+      if (handlerFor(loaded.kind).retryable === false) {
+        throw new UserError('este trabalho não pode ser retomado: comece de novo', 409, 'job_not_retryable');
+      }
       const { job } = await update(id, (current) => {
         if (current.status !== 'failed') {
           throw new UserError('só um trabalho que falhou pode ser retomado', 409, 'job_not_failed');
@@ -359,7 +389,10 @@ export function createJobEngine(options: JobEngineOptions) {
     },
 
     async cancel(user: AuthUser, id: string): Promise<JobView> {
-      await load(user, id);
+      const loaded = await load(user, id);
+      if (handlerFor(loaded.kind).cancelable === false) {
+        throw new UserError('este trabalho não pode ser cancelado por aqui', 409, 'job_not_cancelable');
+      }
       const { job, value } = await update(id, (current) => {
         if (current.status === 'done' || current.status === 'canceled') return { value: false };
         return {
@@ -367,8 +400,33 @@ export function createJobEngine(options: JobEngineOptions) {
           patch: { status: 'canceled', finishedAt: new Date(now()).toISOString() },
         };
       });
-      if (value) await removeJobFiles(id);
+      if (value) {
+        await removeJobFiles(id);
+        await abort(job, 'canceled');
+      }
       return view(job);
+    },
+
+    /**
+     * Stops the unfinished jobs of a signing batch (the batch was canceled
+     * or signed by another job): no permission check, no `onAbort` — the
+     * caller already decided what happens to the batch.
+     */
+    async stopBatchJobs(batchId: string, reason: string): Promise<void> {
+      for (const id of await repository.activeForBatch(batchId)) {
+        const { value } = await update(id, (current) =>
+          ['done', 'canceled'].includes(current.status)
+            ? { value: false }
+            : { value: true, patch: { status: 'canceled', error: reason, finishedAt: new Date(now()).toISOString() } }
+        );
+        if (value) await removeJobFiles(id);
+      }
+    },
+
+    /** The latest job of a kind for a batch (any status), as the API shows it. */
+    async latestForBatch(batchId: string, kind: JobKind): Promise<JobView | null> {
+      const job = await repository.latestForBatch(batchId, kind);
+      return job ? view(job) : null;
     },
 
     /**

@@ -11,6 +11,7 @@
 
 import type { AuthUser } from '../auth';
 import { audit } from '../audit';
+import { DEFAULT_TEMPLATE_NAME } from '../templates/defaultTemplate';
 import type { Db } from '../db';
 import { UserError } from '../errors';
 import { courseKey } from '../nameNormalizer';
@@ -285,6 +286,20 @@ export async function createCourse(db: Db, user: AuthUser, body: unknown): Promi
       params
     );
     await audit(tx, user, 'course.create', 'course', id, { name, defaultHours: hours });
+    // A new course issues with the default template until another one is
+    // chosen (without a published template the import can't proceed).
+    const [linked] = await tx.query<{ template_id: string | null }>(
+      `update public.courses
+          set template_id = (select t.id from public.templates t
+                              where t.name = $2 and t.archived_at is null and t.current_version_id is not null
+                              order by t.created_at limit 1)
+        where id = $1 and template_id is null
+        returning template_id`,
+      [id, DEFAULT_TEMPLATE_NAME]
+    );
+    if (linked?.template_id) {
+      await audit(tx, user, 'course.set_template', 'course', id, { from: null, to: linked.template_id, automatic: true });
+    }
     return getCourse(tx, id);
   });
 }

@@ -58,6 +58,7 @@ export interface NewJob {
   chunkSize: number;
   partsTotal: number;
   createdBy: string;
+  batchId?: string | null;
 }
 
 /** Fields `update` may change. */
@@ -73,6 +74,10 @@ export interface JobRepository {
   update<T>(id: string, fn: (job: JobRecord) => { patch?: JobPatch; value: T }): Promise<{ job: JobRecord; value: T } | null>;
   /** Jobs created before `before` whose files may still be in the bucket. */
   listForCleanup(before: Date): Promise<JobRecord[]>;
+  /** Ids of the unfinished jobs of a signing batch. */
+  activeForBatch(batchId: string): Promise<string[]>;
+  /** The most recent job of a kind for a signing batch. */
+  latestForBatch(batchId: string, kind: JobKind): Promise<JobRecord | null>;
 }
 
 const COLUMNS = `id, kind, status, input, total_items, chunk_size, parts_total, parts_done, parts,
@@ -95,8 +100,8 @@ export function dbJobRepository(db: Db): JobRepository {
     async insert(job) {
       const rows = await db.query<JobRow>(
         `insert into public.processing_jobs
-           (id, kind, input, total_items, chunk_size, parts_total, parts, created_by)
-         values ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, $8)
+           (id, kind, input, total_items, chunk_size, parts_total, parts, created_by, batch_id)
+         values ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, $8, $9)
          returning ${COLUMNS}`,
         [
           job.id,
@@ -107,9 +112,28 @@ export function dbJobRepository(db: Db): JobRepository {
           job.partsTotal,
           JSON.stringify(emptyParts(job.partsTotal)),
           job.createdBy,
+          job.batchId ?? null,
         ]
       );
       return fromRow(rows[0]);
+    },
+
+    async activeForBatch(batchId) {
+      const rows = await db.query<{ id: string }>(
+        `select id from public.processing_jobs
+          where batch_id = $1 and status in ('pending', 'running', 'assembling', 'failed')`,
+        [batchId]
+      );
+      return rows.map((r) => r.id);
+    },
+
+    async latestForBatch(batchId, kind) {
+      const rows = await db.query<JobRow>(
+        `select ${COLUMNS} from public.processing_jobs
+          where batch_id = $1 and kind = $2 order by created_at desc limit 1`,
+        [batchId, kind]
+      );
+      return rows[0] ? fromRow(rows[0]) : null;
     },
 
     async get<I>(id: string) {

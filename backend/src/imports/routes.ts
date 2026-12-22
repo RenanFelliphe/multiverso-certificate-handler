@@ -13,6 +13,7 @@ import type { Db } from '../db';
 import { UserError } from '../errors';
 import { analyzeImport, parseOptions } from './analyze';
 import { commitImport } from './commit';
+import type { ResourceLoader } from '../templates/resources';
 
 type AsyncHandler = (req: Request, res: Response) => Promise<void>;
 const wrap =
@@ -40,7 +41,8 @@ function readRequest(req: Request) {
   return { file: { buffer: req.file.buffer, fileName: originalName(req.file) }, options: parseOptions(options) };
 }
 
-export function importsRouter(db: Db, upload: multer.Multer): Router {
+/** `resources`: fonts and images of the templates, to check each row's certificate (T10). */
+export function importsRouter(db: Db, upload: multer.Multer, resources?: ResourceLoader): Router {
   const router = Router();
 
   router.post(
@@ -48,7 +50,7 @@ export function importsRouter(db: Db, upload: multer.Multer): Router {
     upload.single('file'),
     wrap(async (req, res) => {
       const { file, options } = readRequest(req);
-      res.json(await analyzeImport(db, file, options));
+      res.json(await analyzeImport(db, file, options, resources));
     })
   );
 
@@ -57,7 +59,7 @@ export function importsRouter(db: Db, upload: multer.Multer): Router {
     upload.single('file'),
     wrap(async (req, res) => {
       const { file, options } = readRequest(req);
-      res.status(201).json(await commitImport(db, req.user as AuthUser, file, options));
+      res.status(201).json(await commitImport(db, req.user as AuthUser, file, options, resources));
     })
   );
 
