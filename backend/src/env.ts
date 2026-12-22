@@ -21,6 +21,8 @@ export interface Env {
   jobRetentionDays: number;
   /** Start screen: a batch awaiting signature longer than this is flagged (design §8). */
   staleBatchDays: number;
+  /** Address of the web interface (invite links land there); null = the owner's browser origin. */
+  appUrl: string | null;
 }
 
 const REQUIRED = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'DATABASE_URL'] as const;
@@ -33,6 +35,15 @@ function positiveNumber(source: NodeJS.ProcessEnv, name: string, fallback: numbe
     throw new Error(`variável de ambiente ${name} inválida: "${raw}" (esperado um número positivo)`);
   }
   return value;
+}
+
+function appUrl(source: NodeJS.ProcessEnv): string | null {
+  const raw = source.APP_URL?.trim();
+  if (!raw) return null;
+  if (!/^https?:\/\/[^\s/]+\/*$/i.test(raw)) {
+    throw new Error(`variável de ambiente APP_URL inválida: "${raw}" (esperado algo como https://certificados.exemplo.org)`);
+  }
+  return raw.replace(/\/+$/, '');
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -59,5 +70,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     rateLimitPerMinute: Math.floor(positiveNumber(source, 'RATE_LIMIT_PER_MINUTE', 300)),
     jobRetentionDays: positiveNumber(source, 'JOB_RETENTION_DAYS', 7),
     staleBatchDays: positiveNumber(source, 'BATCH_STALE_DAYS', 7),
+    appUrl: appUrl(source),
   };
 }

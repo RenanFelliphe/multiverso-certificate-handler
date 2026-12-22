@@ -11,6 +11,7 @@ import { createJobEngine, type JobHandler } from '../jobs/engine';
 import { dbJobRepository } from '../jobs/repository';
 import { createApp, jobHandlers } from '../server';
 import { dbRunRecorder } from '../tools/history';
+import type { UserDirectory } from '../settings/users';
 import { createTestDb, type TestDb } from './testDb';
 
 export interface TestApp {
@@ -20,12 +21,46 @@ export interface TestApp {
   templateStore: ReturnType<typeof memoryFileStore>;
   /** The certificates bucket (batch PDFs, signed certificates). */
   certificateStore: ReturnType<typeof memoryFileStore>;
+  /** Fake Supabase Auth admin API: every call it got, and a switch to make it fail. */
+  directory: FakeDirectory;
   url: string;
   /** Registers a token for the user and returns it. */
   login(userId: string, claims?: Partial<Omit<VerifiedToken, 'userId'>>): string;
   /** fetch against the API, with the token (if given) as Bearer. */
   call(path: string, init?: RequestInit & { token?: string; json?: unknown }): Promise<{ status: number; body: any }>;
   close(): Promise<void>;
+}
+
+export interface FakeDirectory extends UserDirectory {
+  calls: { op: 'invite' | 'setRole' | 'setBlocked'; args: unknown }[];
+  /** When set, every call throws this message. */
+  failWith: string | null;
+}
+
+/** Invites create the auth user (the trigger creates the profile), like Supabase does. */
+function fakeDirectory(db: TestDb): FakeDirectory {
+  const directory: FakeDirectory = {
+    calls: [],
+    failWith: null,
+    async invite(input) {
+      directory.calls.push({ op: 'invite', args: input });
+      if (directory.failWith) throw new Error(directory.failWith);
+      const [{ id }] = await db.query<{ id: string }>(
+        'insert into auth.users (email, raw_user_meta_data, invited_at) values ($1, $2::jsonb, now()) returning id',
+        [input.email, JSON.stringify({ full_name: input.name })]
+      );
+      return { id };
+    },
+    async setRole(id, role) {
+      directory.calls.push({ op: 'setRole', args: { id, role } });
+      if (directory.failWith) throw new Error(directory.failWith);
+    },
+    async setBlocked(id, blocked) {
+      directory.calls.push({ op: 'setBlocked', args: { id, blocked } });
+      if (directory.failWith) throw new Error(directory.failWith);
+    },
+  };
+  return directory;
 }
 
 export async function startTestApp(
@@ -38,6 +73,7 @@ export async function startTestApp(
   const tokens = new Map<string, VerifiedToken>();
   const now = options.now ?? Date.now;
   const chunk = options.chunk ?? 2;
+  const directory = fakeDirectory(db);
 
   const app = createApp({
     db,
@@ -61,6 +97,8 @@ export async function startTestApp(
     templateFiles: templateStore,
     certificateFiles: certificateStore,
     toolFiles: store,
+    users: directory,
+    appUrl: 'http://app.teste.local',
   });
 
   const server: Server = await new Promise((resolve) => {
@@ -74,6 +112,7 @@ export async function startTestApp(
     store,
     templateStore,
     certificateStore,
+    directory,
     url,
     login(userId, claims = {}) {
       counter += 1;

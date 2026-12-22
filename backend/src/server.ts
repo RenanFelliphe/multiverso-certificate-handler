@@ -40,6 +40,10 @@
 // /api/home (pending items of the start screen) and
 // /api/editions/:id/report (edition report, PDF).
 //
+// Settings (M12, settings/routes.ts, owner): /api/users (invite, level,
+// deactivate), /api/audit-log (filters, facets, export). Deleted items:
+// GET /api/deleted in catalog/routes.ts.
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -79,6 +83,8 @@ import { dbResources } from './templates/resources';
 import { batchGenerateHandler } from './batches/generateJob';
 import { batchesRouter } from './batches/routes';
 import { signedReturnHandler } from './batches/signedJob';
+import { settingsRouter } from './settings/routes';
+import { supabaseDirectory, type UserDirectory } from './settings/users';
 
 /**
  * Every kind of chunked job: the tools (generator and merge also read
@@ -114,6 +120,10 @@ export interface AppDeps {
   certificateFiles: FileStore;
   /** Bucket `tool-outputs`: job files and the results kept in the history. */
   toolFiles: FileStore;
+  /** Supabase Auth admin API: invite users, keep their level and block deactivated ones. */
+  users: UserDirectory;
+  /** Web interface address for the invite links (APP_URL); null = the owner's browser origin. */
+  appUrl?: string | null;
 }
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
@@ -358,6 +368,7 @@ export function createApp(deps: AppDeps): express.Express {
   );
   app.use('/api', toolsRouter(deps.db, deps.toolFiles));
   app.use('/api', dashboardsRouter(deps.db, { staleBatchDays: deps.staleBatchDays ?? 7 }));
+  app.use('/api', settingsRouter({ db: deps.db, directory: deps.users, appUrl: deps.appUrl ?? null }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
@@ -444,6 +455,8 @@ async function main(): Promise<void> {
     templateFiles,
     certificateFiles,
     toolFiles,
+    users: supabaseDirectory(supabase),
+    appUrl: env.appUrl,
   });
 
   // Abandoned/old jobs and expired history files: at startup and daily
