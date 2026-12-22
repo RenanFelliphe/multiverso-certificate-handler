@@ -79,7 +79,7 @@ certificate-generator/
 │   ├── cliArgs.ts              # parser de argumentos de linha de comando, compartilhado por todos os comandos
 │   ├── utils.ts                 # utilitários de arquivo (sanitizar nome, garantir pasta), compartilhados por todos os comandos
 │   ├── csvReader.ts             # leitura/validação do CSV + formatação de data
-│   ├── certificateGenerator.ts  # montagem do parágrafo e desenho no PDF
+│   ├── certificateGenerator.ts  # certificados das ferramentas sem banco, pelo motor de templates (template padrão)
 │   ├── generate.ts               # comando `generate`: lê CSV → gera PDFs → resumo final
 │   ├── certificateReader.ts      # extrai nome/curso do texto de cada página de um PDF unificado
 │   ├── certificateWriter.ts      # resolve nomes de arquivo e grava/une páginas de PDF
@@ -90,7 +90,9 @@ certificate-generator/
 │   ├── seed.ts                    # comando `seed`: carga inicial de listas e cursos
 │   ├── studentAttributes.ts       # normalização de cidade, UF, telefone, nascimento, gênero, escolaridade
 │   ├── catalog/                   # cadastros (M4): listas, cursos, edições, alunos — rotas em routes.ts
-│   └── imports/                   # importação persistida (M5): leitura CSV/.xlsx, regra de quem recebe, análise e gravação
+│   ├── imports/                   # importação persistida (M5): leitura CSV/.xlsx, regra de quem recebe, análise e gravação
+│   ├── templates/                 # templates (M6): desenhista PDF, template padrão, API, imagens/fontes, carga `seed:templates`
+│   └── legacy/                    # gerador antigo, guardado só como referência do teste de regressão visual
 ├── tsconfig.json               # configuração do compilador TypeScript
 └── README.md
 ```
@@ -198,7 +200,16 @@ Ana Lima;ana@example.com;6/30/26 22:25:30;Fluência Inteligência Artificial;8
 
 ## 4. Como trocar o template, o CSV ou as posições
 
-Tudo isso fica em `src/config.ts` — **não é necessário mexer no código** em
+> **Desde o M6** o certificado é desenhado pelo motor de templates
+> (`packages/template-engine`): o que está em `config.ts` vira o template
+> "Certificado padrão Multiverso" (`src/templates/defaultTemplate.ts`). As
+> ferramentas sem banco (`generate`, "Emitir certificados") montam esse
+> template direto do `config.ts`; a emissão oficial usa a versão publicada
+> no banco (carga `pnpm --filter backend seed:templates`), que **não** muda
+> quando o `config.ts` muda — lá a troca é feita publicando outra versão do
+> template (editor no M9).
+
+Para as ferramentas sem banco, tudo isso fica em `src/config.ts` — **não é necessário mexer no código** em
 `src/*.ts` para nenhum dos ajustes abaixo:
 
 - **Trocar o template**: substitua `design/template/template.pdf` por um novo
@@ -422,10 +433,12 @@ trabalhos com mais de `JOB_RETENTION_DAYS` dias.
 | `DATABASE_URL` | — (obrigatória, segredo) | Postgres (pooler em modo transação) |
 | `PORT` | `4000` | Porta da API |
 | `MAX_UPLOAD_MB` | `200` | Tamanho máximo de cada arquivo enviado |
-| `JOB_CHUNK_GENERATE` / `_SPLIT` / `_MERGE` | `25` / `50` / `10` | Certificados, páginas e arquivos por parte |
+| `JOB_CHUNK_GENERATE` / `_SPLIT` / `_MERGE` / `_BULK` | `25` / `50` / `10` / `50` | Certificados, páginas, arquivos e certificados do download em massa por parte |
 | `SESSION_MAX_HOURS` | `12` | Sessão expira N horas após o login |
 | `RATE_LIMIT_PER_MINUTE` | `300` | Requisições por usuário por minuto |
 | `JOB_RETENTION_DAYS` | `7` | Por quantos dias os arquivos de um trabalho ficam guardados |
+| `BATCH_STALE_DAYS` | `7` | Tela inicial: lote aguardando assinatura há mais de N dias aparece como atrasado |
+| `APP_URL` | — | Endereço da interface web, para onde vai o link do convite (`APP_URL/recuperar-senha`); sem ela, a origem do navegador do owner. Precisa estar nas Redirect URLs do Supabase Auth |
 
 | Rota | O que faz |
 |---|---|
@@ -454,6 +467,58 @@ Toda alteração de cadastro fica no audit log (telefone e nascimento só
 como “alterado”). **Carga inicial:** `pnpm --filter backend seed` cria as
 listas e os cursos que aparecem nos CSVs atuais. Pode rodar de novo: o que
 já existe não é tocado.
+
+**Templates (M6):**
+
+| Rota | O que faz |
+|---|---|
+| `GET`/`POST /api/templates` | Lista (`?archived=1`: arquivados) · cria (`{ name, description?, document?, courseId? }`; sem documento = A4 paisagem em branco) |
+| `GET`/`PATCH /api/templates/:id` | Detalhe com o rascunho · salva nome, descrição e/ou documento. Documento exige `revision` (a que foi aberta); revisão antiga → **409** `draft_conflict`, a menos que `force: true` |
+| `POST /api/templates/:id/check` | Verificações de publicação sem publicar: `{ errors, warnings, courses }` |
+| `POST /api/templates/:id/publish` | Cria a versão n+1 (`{ notes?, revision? }`). Bloqueios → **422** `publish_blocked` com `problems` (falta `{nome}`, variável inexistente ou circular, fonte/variação ausente, imagem ausente). Avisos (caixa que estoura com nomes longos) voltam em `warnings` |
+| `GET /api/templates/:id/versions[/:versionId]` · `POST …/restore/:versionId` | Histórico · documento de uma versão · copia a versão para o rascunho |
+| `POST /api/templates/:id/duplicate` · `…/archive` · `…/unarchive` | Cópia independente (`{ name?, versionId?, courseId? }`) · arquivar/desarquivar (arquivado não é editado nem escolhido) |
+| `POST /api/templates/preview` | PDF de prévia: `document` (rascunho) ou `templateId` (+`versionId`); com `certificateId` (aluno real) ou dados de exemplo (`values`, `row`). Problemas no cabeçalho `X-Certificate-Problems` |
+| `PUT /api/courses/:id/template` · `PUT /api/editions/:id/template` | `{ templateId \| null }`. A edição com template próprio substitui o do curso |
+| `GET`/`POST /api/template-assets` · `GET …/:id` · `GET …/:id/url` · `GET …/:id/file` | Imagens (PNG/JPG) e fundos (PDF, guarda a 1ª página), até 15 MB, mesmo arquivo = mesmo asset · um asset · link assinado · o arquivo pela API (usado pelo editor) |
+| `GET`/`POST /api/fonts` · `PATCH /api/fonts/:id` · `GET …/:id/files` | Famílias (`?all=1` inclui desativadas) · envio multipart `family` + `regular` (obrigatória), `bold`, `italic`, `boldItalic` (.ttf/.otf conferidos) · `{ active }` · links assinados das variações · `GET …/:id/files/:variant` devolve o arquivo da variação (`regular`, `bold`, `italic`, `boldItalic`) |
+
+Publicar, restaurar, duplicar, arquivar, vincular a curso/edição e enviar
+fonte ou imagem ficam no audit log. **Carga do template padrão:**
+`pnpm --filter backend seed:templates` envia as fontes fixas e o
+`template.pdf` para o bucket `template-assets`, cria e publica o
+"Certificado padrão Multiverso" e o vincula aos cursos sem template (pode
+rodar de novo; rode depois do `seed`). Curso criado depois já nasce com o
+template padrão.
+
+**Lotes de assinatura (M7):**
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/signing-batches/candidates` | Certificados pendentes por edição, com o template de cada uma e o problema que impede emitir (sem template, template nunca publicado) |
+| `POST /api/signing-batches` | `{ certificateIds, notes? }` (até 500, pode misturar cursos). Trava os certificados, dá o número de registro (quem já tinha mantém), congela nome, carga, datas e variáveis impressas, versão do template e páginas. Algum certificado com problema → **422** `batch_blocked` com `problems` e nada é criado. Responde `{ batch, job }`: o trabalho que gera o PDF |
+| `GET /api/signing-batches` (`?status=`) · `GET …/:id` | Lista · detalhe com os certificados na ordem das páginas e os trabalhos (`jobs.generation`, `jobs.signedReturn`) |
+| `POST /api/signing-batches/:id/pdf` · `GET …/:id/merged` | Retoma (ou recomeça) a geração do PDF · link do PDF para assinar (`lote-N.pdf`) |
+| `POST /api/signing-batches/:id/signed` (multipart `file`) | Retorno do Certisign: decripta, confere as páginas finais (a 1ª com "PROTOCOLO DE ASSINATURA") e o nome em cada certificado. Divergência → **422** `signed_mismatch` com `problems`, nada gravado. Senão cria o trabalho que separa (`signed/{id}.pdf` = páginas do aluno + páginas do Certisign) e, ao juntar, marca tudo como assinado |
+| `POST /api/signing-batches/:id/cancel` | **Owner.** `{ reason }`. Certificados voltam a pendentes mantendo o número de registro |
+| `GET /api/signing-batches/:id/certificates/:certificateId/signed` | Link do certificado assinado |
+| `GET /api/dashboards/courses` | Dashboard de cursos (M11): totais, status, horas certificadas, tempo até assinar, por mês, por curso (com meta anual × realizado), por edição (meta, inscritos, taxa de conclusão) e distribuição por origem, programa, área, nível, modalidade e cidade. Filtros: `from`, `to` (data de conclusão; padrão = ano corrente; vazio = sem limite), `course`, `edition`, `source`, `program`, `area`, `level`, `modality` |
+| `GET /api/dashboards/students` | Dashboard de alunos (mesmos filtros): totais, novos por mês (primeiro certificado), mais de um curso, com pendente, ranking de horas, cursos mais feitos, UF, cidade, faixa etária, gênero e escolaridade (`key: null` = não informado). Só agregados |
+| `GET /api/home` | Pendências da tela inicial: lotes aguardando assinatura há mais de `BATCH_STALE_DAYS` dias, pendentes por edição, importações dos últimos 30 dias com linhas que não receberam ou decisões manuais, edições abertas com o período encerrado |
+| `GET /api/editions/:id/report` | Relatório da edição em PDF (layout fixo: capa com dados e indicadores + lista dos alunos). Registrado no audit log (`edition.report`) |
+| `GET /api/users` | **Owner.** Usuários: nível, ativo, convite pendente, 2FA, último acesso e última ação |
+| `POST /api/users` | **Owner.** `{ name, email, role? }` — convida pelo Supabase Auth (link para `APP_URL/recuperar-senha`); e-mail repetido → **409** `email_exists` |
+| `PATCH /api/users/:id` | **Owner.** `{ role?, active? }` — muda o nível, desativa (API recusa na hora + login bloqueado) ou reativa. A própria conta → **409** `self`; nunca fica sem owner ativo. Falha no Supabase Auth depois do banco gravado → `warning` na resposta |
+| `GET /api/audit-log` | **Owner.** Registro de ações. Filtros: `actor` (id ou `system`), `action`, `entity`, `entityId`, `from`, `to` (dia em Brasília), `q` (texto nos detalhes), `page`, `pageSize`. Cada entrada traz rótulo, quem fez e o nome atual do item |
+| `GET /api/audit-log/facets` · `GET /api/audit-log/export?format=csv\|xlsx` | **Owner.** Opções dos filtros · exportação com os mesmos filtros (auditada, `audit_log.export`) |
+| `GET /api/deleted` | **Owner.** Itens excluídos. Filtros: `kind` (`student`/`course`/`edition`), `q`, `by`, `from`, `to`, `page`; traz `counts` por tipo e `deleters` |
+
+Os trabalhos de lote podem ser tocados por qualquer usuário logado, não
+têm `retry` nem `cancel`: falha definitiva na geração cancela o lote
+sozinho (fica no audit log); falha no retorno apaga o que foi enviado e o
+PDF pode ser reenviado. Arquivos no bucket `certificates`:
+`batches/{id}/merged.pdf`, `batches/{id}/signed-source.pdf` e
+`signed/{certificado}.pdf`.
 
 Os testes (`pnpm test`) rodam a API de verdade sobre um Postgres em
 memória (PGlite) com as migrations reais e um Storage em memória. Não

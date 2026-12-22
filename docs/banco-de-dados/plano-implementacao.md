@@ -15,10 +15,10 @@ Como sair do sistema sem estado atual para o descrito em
 | 3 | Login no front | ✅ ¹ |
 | 4 | Cursos | ✅ |
 | 5 | Importação persistida | ✅ ³ |
-| 6 | Lotes de assinatura | ⬜ |
-| 7 | Retorno assinado (separação pelo mapa do lote) | ⬜ |
-| 8 | Consulta, download e cancelamento | ⬜ |
-| 9 | Usuários e audit log (owner) | ⬜ |
+| 6 | Lotes de assinatura | ✅ ⁴ |
+| 7 | Retorno assinado (separação pelo mapa do lote) | ✅ ⁴ |
+| 8 | Consulta, download e cancelamento | ✅ |
+| 9 | Usuários e audit log (owner) | ✅ ⁵ |
 | 10 | Deploy | ⬜ |
 
 ¹ Código pronto e testado contra o schema real em Postgres em memória
@@ -27,6 +27,14 @@ que depende da fase 1.
 
 ³ Migration `20261222120000_import_selection.sql` ainda precisa ser
 aplicada no Supabase (👤).
+
+⁴ Migration `20261224120000_signing_batches.sql` ainda precisa ser
+aplicada no Supabase (👤).
+
+⁵ M12 (22/12/2026). Migration `20261228120000_users_audit.sql` (só índices)
+ainda precisa ser aplicada no Supabase (👤), e `APP_URL` + a URL
+`APP_URL/recuperar-senha` em Authentication › URL Configuration ›
+Redirect URLs, para o link do convite.
 
 ² Conferido em 21/12/2026: migrations e buckets aplicados, cadastro
 aberto desligado, só Email, owner ativo com 2FA. Os ajustes do passo 4
@@ -195,25 +203,25 @@ Notas: as duas rotas recebem a planilha de novo (multipart `file` +
 escolha pendente. Migration `20261222120000_import_selection.sql`:
 `course_selection_rules` e `imports.file_format`/`sheet_name`/`selection`.
 
-## Fase 6 — Lotes de assinatura ⬜
+## Fase 6 — Lotes de assinatura ✅
 
-- [ ] `POST /api/signing-batches` — certificados `pending` selecionados
+- [x] `POST /api/signing-batches` — certificados `pending` selecionados
       (pode misturar cursos e edições); transação: trava as linhas
       (`for update`), cria o lote, atribui **número de registro**
       (`next_registration_number`), grava `printed_*`, `template_version_id`,
       `batch_page`/`page_count`, muda para `in_signing`.
-- [ ] Geração do PDF único como **trabalho em partes**
+- [x] Geração do PDF único como **trabalho em partes**
       ([arquitetura §1](../arquitetura/design.md)); falha definitiva →
       lote cancelado automaticamente.
-- [ ] `GET /api/signing-batches` / `:id` — lista e detalhe.
-- [ ] `POST /api/signing-batches/:id/cancel` (**owner**) — volta os
+- [x] `GET /api/signing-batches` / `:id` — lista e detalhe.
+- [x] `POST /api/signing-batches/:id/cancel` (**owner**) — volta os
       certificados para `pending`, limpa dados do lote, auditado.
-- [ ] Front: tela "Lotes" (aguardando assinatura / assinados) e "Gerar
+- [x] Front: tela "Lotes" (aguardando assinatura / assinados) e "Gerar
       lote" a partir dos pendentes.
 
-## Fase 7 — Retorno assinado ⬜
+## Fase 7 — Retorno assinado ✅
 
-- [ ] `POST /api/signing-batches/:id/signed` — recebe o PDF assinado:
+- [x] `POST /api/signing-batches/:id/signed` — recebe o PDF assinado:
       1. qpdf (decrypt);
       2. páginas finais do Certisign = tudo depois das `soma(page_count)`
          páginas de certificados (quantidade **variável**, ≥ 1); a primeira
@@ -224,25 +232,74 @@ escolha pendente. Migration `20261222120000_import_selection.sql`:
       4. salva `signed-source.pdf` e cada `signed/{id}.pdf`;
       5. transação: certificados → `signed`, lote → `signed`.
       Passos 3–4 rodam **em partes**; o 5 acontece ao juntar.
-- [ ] Se o upload do Storage falhar no meio: apagar os arquivos já
+- [x] Se o upload do Storage falhar no meio: apagar os arquivos já
       enviados e não mudar status (reenvio seguro).
-- [ ] Front: na tela do lote, "Enviar PDF assinado". A aba atual
+- [x] Front: na tela do lote, "Enviar PDF assinado". A aba atual
       "Separar PDF assinado" continua como ferramenta avulsa, sem banco.
 
-## Fase 8 — Consulta, download e cancelamento ⬜
 
-- [ ] `GET /api/certificates` — filtros: curso, status, nome, lote,
-      importação, período; paginação.
-- [ ] Download individual (URL assinada) e em lote (ZIP).
-- [ ] Editar `pending` (carga, data, nome do aluno).
-- [ ] Cancelar: `pending` (admin/owner), `signed` (**owner**), com motivo.
-- [ ] Front: tela "Certificados".
+**Testes** (`src/batches/batches.test.ts`): lote bloqueado sem gravar
+nada, ordem e congelamento dos dados, número de registro reaproveitado
+depois do cancelamento, outro admin tocando o trabalho, cancelamento só do
+owner, retorno com nome divergente e sem protocolo, retorno completo com
+duas páginas de protocolo, cancelamento automático depois de 3 falhas. ✅
 
-## Fase 9 — Usuários e audit log ⬜
+Notas: migration `20261224120000_signing_batches.sql` (`number` do lote,
+`page_count`, `merged_size`, `cancel_reason`, índice por lote em
+`processing_jobs`). Lote com até 500 certificados, ordenado por curso,
+edição e aluno. O nome é comparado por `nameKey` sem espaços (o
+pdf-parse às vezes junta ou separa palavras). Os trabalhos de lote não têm
+`retry` nem `cancel`; quem cancela é o owner, pelo lote. O lote cancelado
+guarda o PDF gerado; os assinados enviados são apagados.
 
-- [ ] Owner: convidar (`auth.admin.inviteUserByEmail`), mudar nível,
+## Fase 8 — Consulta, download e cancelamento ✅
+
+- [x] `GET /api/certificates` — filtros: curso, edição, aluno, status
+      (um ou vários), nome ou código, lote, importação, período de
+      conclusão; paginação; totais por status (`src/certificates/`).
+- [x] Download individual (URL assinada, 15 min). O ZIP fica com a C8 (M10).
+- [x] Editar `pending`: carga (`hoursOverride`; igual à padrão = sem
+      override) e data. O nome impresso vem do aluno: corrige-se na página
+      do aluno.
+- [x] Cancelar: `pending` (admin/owner), `signed` (**owner** com 2FA), com
+      motivo; `in_signing` recusado (cancelar o lote).
+- [x] Front: telas "Certificados" e a do certificado.
+
+**Testes** (`src/certificates/consultation.test.ts`, 18): filtros e
+totais, correção, permissões de cancelar e segunda via, histórico, linha do
+tempo, indicadores, busca, mesclagem (conflito, assinado movido, apelido,
+homônimo) e exclusão/restauração. ✅
+
+## Fase 9 — Usuários e audit log ✅
+
+- [x] Owner: convidar (`auth.admin.inviteUserByEmail`), mudar nível,
       desativar/reativar. A regra "sempre um owner ativo" vem do banco.
-- [ ] Owner: tela de audit log com filtros.
+      `/api/users` (`src/settings/users.ts`); tela `/configuracoes/usuarios`.
+- [x] Owner: tela de audit log com filtros (`/api/audit-log`,
+      `src/settings/auditLog.ts`; tela `/configuracoes/registro`).
+
+Notas:
+- O nível fica em `profiles.role` (o que a API lê) e em
+  `app_metadata.role` no Supabase Auth; desativar também **bloqueia o login**
+  (ban no Auth) além de a API recusar na hora. O Auth é atualizado depois
+  do commit: se falhar, a resposta traz `warning` e o banco vale.
+- O owner não muda nível nem desativa a própria conta (outro owner faz).
+- O convite cai em `/recuperar-senha` (`type=invite`), onde a pessoa
+  escolhe a senha; o endereço vem de `APP_URL` ou, sem ela, da origem do
+  navegador do owner. Owner convidado ativa o 2FA no primeiro acesso.
+- Lista mostra convite pendente (nunca entrou), 2FA, último acesso e
+  última ação (link para o registro filtrado). Lê `auth.users` e
+  `auth.mfa_factors` pela conexão do banco.
+- Registro de ações: filtros por quem fez (ou "sistema"), tipo de item,
+  ação, item, período (dia em Brasília) e texto nos detalhes; rótulo em
+  português, nome atual do item e link para a página dele; exportação
+  CSV/Excel (`/api/audit-log/export`, ela mesma auditada).
+
+**Testes** (`src/settings/settings.test.ts`, 14): permissões (admin e owner
+sem aal2 barrados), convite (e-mail único, nível, link), mudar nível e
+desativar com acesso cortado na hora, própria conta, último owner, falha do
+Auth vira aviso, filtros e exportação do registro, itens excluídos com
+filtros. ✅
 
 ## Fase 10 — Deploy ⬜
 

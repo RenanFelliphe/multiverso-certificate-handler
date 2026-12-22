@@ -79,7 +79,7 @@
 | `/templates` | lista | todos |
 | `/templates/[id]` | editor | todos (desktop) |
 | `/dashboards/cursos`, `/dashboards/alunos` | análises | todos |
-| `/ferramentas/gerar`, `/separar`, `/agrupar` | ferramentas | todos (desktop para separar/agrupar) |
+| `/ferramentas?secao=generate\|separate\|merge` | ferramentas (gerar, separar, agrupar) | todos (desktop para separar/agrupar) |
 | `/ferramentas/historico` | histórico | todos |
 | `/configuracoes/usuarios` | convidar, nível, desativar | **owner** |
 | `/configuracoes/listas` | origens, programas, áreas | **owner** |

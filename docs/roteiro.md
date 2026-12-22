@@ -19,13 +19,13 @@ entrega algo utilizável. Fases entre parênteses apontam para os planos:
 | M3 | Supabase no ar + API com login, 2FA e processamento em partes | B1, B2, B3, A§1, A§3 | ✅ ² |
 | M4 | Cadastros: cursos (atributos, listas), edições, alunos | B4, C1, C2 (cadastro) | ✅ ³ |
 | M5 | Importação persistida (CSV e .xlsx, edições, homônimos, seleção de quem recebe) | B5, C2 (importação), C3 | ✅ ⁴ |
-| M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | 🔜 |
-| M7 | Emissão oficial: lote (com registro) e retorno assinado | B6, B7, T10 | ⬜ |
-| M8 | Consulta: páginas de curso e aluno, busca, segunda via, mesclar, excluir/restaurar | B8, C4, C5, C6, C7, A§2 | ⬜ |
-| M9 | Editor de templates | T5, T6, T7, T8, T9 | ⬜ |
-| M10 | Ferramentas com banco + histórico + exportações | F4, F5, F6, F7, C8 | ⬜ |
-| M11 | Análise: dashboards, início com pendências, relatório da edição | C9, C10, C11 | ⬜ |
-| M12 | Configurações: usuários, audit log, itens excluídos | B9 | ⬜ |
+| M6 | Motor de templates + certificado atual migrado | T1, T2, T3, T4 | ✅ ⁵ |
+| M7 | Emissão oficial: lote (com registro) e retorno assinado | B6, B7, T10 | ✅ ⁶ |
+| M8 | Consulta: páginas de curso e aluno, busca, segunda via, mesclar, excluir/restaurar | B8, C4, C5, C6, C7, A§2 | ✅ ⁷ |
+| M9 | Editor de templates | T5, T6, T7, T8, T9 | ✅ ⁸ |
+| M10 | Ferramentas com banco + histórico + exportações | F4, F5, F6, F7, C8 | ✅ ⁹ |
+| M11 | Análise: dashboards, início com pendências, relatório da edição | C9, C10, C11 | ✅ ¹⁰ |
+| M12 | Configurações: usuários, audit log, itens excluídos | B9 | ✅ ¹¹ |
 | — | Deploy, ambientes, monitoramento, backup, CI | B10 | ⏸ |
 
 ¹ M2 (21/12/2026): workspace pnpm, `@certificados/page-planner`, separador e
@@ -83,6 +83,118 @@ assumir o `M/D/AA` do Forms (Q2). A ferramenta avulsa "Emitir certificados"
 continua com o leitor antigo (`csvReader.ts`), sem banco. Testes do .xlsx
 usam planilha gerada pelo `exceljs`; falta conferir com uma exportada de
 verdade do Forms/Excel.
+
+⁵ M6 (22/12/2026): motor de layout `packages/template-engine` (esquema
+zod, variáveis do sistema e personalizadas, texto com quebra/justificado/
+reduzir até caber, formas, imagens, tabelas com mesclagem, grupos e
+rotação → lista de desenho), desenhista PDF e API de templates em
+`backend/src/templates/` (rascunho com revisão e conflito, publicar com
+verificações, versões, restaurar, duplicar, arquivar, vínculo com curso e
+edição, imagens/fundos, fontes, prévia). O certificado atual virou o
+template "Certificado padrão Multiverso"; as ferramentas sem banco já
+desenham por ele. Regressão visual contra o gerador antigo: ≤ 0,03% dos
+pixels (tolerância de 2 px). Lote de 200 alunos num PDF só: 81,6 MB → 0,65 MB
+e 42 s → 2,2 s. `fontkit` no navegador conferido (larguras idênticas no
+Chrome). Migration `20261223120000_templates.sql` e carga
+`pnpm --filter backend seed:templates` (**👤 aplicar/rodar no Supabase**).
+Ficaram para depois: as outras nove fontes fixas (T6) e conferir o PDF
+gerado num leitor de verdade além do pdf.js. Detalhes nas notas ²–⁵ do
+[plano de templates](templates/plano-implementacao.md).
+
+⁶ M7 (22/12/2026): lotes de assinatura em `backend/src/batches/` e telas
+"Lotes de assinatura", "Gerar lote" e a do lote (gerar/baixar o PDF,
+enviar o assinado, cancelar). O lote congela número de registro, dados
+impressos, versão do template e páginas; o PDF é gerado em partes, e falha
+definitiva cancela o lote sozinha. O retorno assinado confere páginas do
+Certisign e nomes antes de gravar qualquer coisa e separa pelo mapa do
+lote. A importação já usa o template do curso (T10). Adiantado da T9: um
+seletor simples de template na página do curso; curso novo nasce com o
+template padrão. Migration `20261224120000_signing_batches.sql` (**👤
+aplicar no Supabase**). Falta conferir com um PDF assinado de verdade pelo
+Certisign com template de mais de uma página. Detalhes nas fases 6 e 7 do
+[plano do banco](banco-de-dados/plano-implementacao.md).
+
+⁷ M8 (22/12/2026): tela "Certificados" (`/certificados`, filtros na URL,
+totais por status) e a do certificado (`/certificados/[id]`: dados, texto
+congelado, linha da planilha, histórico), com corrigir pendente (carga e
+data), cancelar com motivo (pendente: admin/owner; assinado: owner; em
+lote: nunca — cancela-se o lote), **segunda via** (cancela e cria outro
+pendente na mesma edição, apontando para o antigo) e download do assinado.
+Página do curso com indicadores (status, alunos, horas certificadas, meta
+do ano, tempo até assinatura) e edições recolhíveis com indicadores
+(concluintes × meta, taxa de conclusão só com inscritos informados) e a
+tabela de certificados. Página do aluno com ações nos certificados, **linha
+do tempo** e, para o owner, **mesclar** (prévia, bloqueio por edição em
+comum, apelidos, dados que faltam completados) e **excluir**. **Busca
+global** no topo do menu (Ctrl+K ou `/`): alunos e apelidos com tolerância
+a erro de digitação, cursos, edições e código. **Exclusão reversível** de
+aluno, curso e edição (owner), recusada com certificado em lote aguardando
+assinatura; restaurar em Configurações › Itens excluídos (a tela simples
+já entrou; filtros e o restante ficam no M12). Código em
+`backend/src/certificates/`, `catalog/{merge,timeline,deletion,indicators}.ts`
+e `search.ts`. Migration `20261225120000_student_merge.sql` (**👤 aplicar no
+Supabase**): o congelamento aceita trocar o aluno de um certificado em lote
+ou assinado **só dentro da transação da mesclagem**. Ficaram para o M10:
+ZIP por curso/edição e exportação de listas; relatório da edição no M11.
+A rota `/cursos/[id]/edicoes/[edicaoId]` não foi criada: a edição abre
+recolhível na página do curso (link `#edicao-…`).
+
+⁸ M9 (22/12/2026): editor de templates em `/templates` e `/templates/[id]`
+(menu Cadastros › Templates): páginas, camadas, propriedades, texto com
+variáveis e formatação, imagens, fundo (imagem ou PDF), formas, tabelas com
+mesclar, cores, fontes (com envio), variáveis, alinhar/distribuir/agrupar,
+copiar/colar entre templates, atalhos, salvamento automático, publicar com
+resumo, versões, duplicar e prévia com aluno real. Seleção e alças feitas
+no próprio SVG (sem `react-moveable`/`selecto`). As 10 fontes fixas:
+migration `20261226120000_builtin_fonts.sql` (**👤 aplicar no Supabase e
+rodar `pnpm --filter backend seed:templates` de novo**). Detalhes na nota ⁷
+do [plano dos templates](templates/plano-implementacao.md).
+
+⁹ M10 (22/12/2026): **histórico** das ferramentas em
+`/ferramentas/historico` (toda execução, com falhas; arquivo por 7 dias;
+repetir; limpeza diária), **predefinições salvas** no separador,
+**"Gerar PDFs"** a partir dos certificados do banco (assinados do Storage;
+pendentes desenhados pelo template com sufixo `-sem-assinatura`; ZIP em
+`Curso/Edição/`), **agrupador** misturando arquivos e certificados do
+banco, **reconhecimento de nomes pelo banco** (alunos, apelidos e cursos;
+empate → número da página + aviso), **exportações CSV/Excel** das listas
+(alunos sem telefone/nascimento) e **ZIP dos assinados** por curso/edição.
+Código em `backend/src/tools/`, `backend/src/exports/` e
+`jobs/*Job.ts`. Migration `20261227120000_tool_history.sql` (**👤 aplicar
+no Supabase**). Detalhes nos planos das
+[ferramentas](ferramentas-pdf/plano-implementacao.md) e de
+[cursos e alunos](cursos-alunos-dashboards/plano-implementacao.md) (C8).
+
+¹⁰ M11 (22/12/2026): **dashboards** de cursos (`/dashboards/cursos`) e de
+alunos (`/dashboards/alunos`), com filtros na URL (período pela data de
+conclusão — padrão o ano corrente —, curso, edição, origem, programa,
+área, nível, modalidade): cartões, status, evolução mensal, meta anual ×
+realizado, taxa de conclusão ("sem dados" quando não há inscritos), por
+edição, distribuições e perfil dos alunos (UF, cidade, faixa etária,
+gênero, escolaridade, com "não informado"); cada gráfico com tabela e CSV.
+**Início** em `/`: lotes atrasados (`BATCH_STALE_DAYS`, padrão 7),
+pendentes por edição, importações com avisos e edições para encerrar; as
+ferramentas foram para `/ferramentas` (links antigos redirecionados).
+**Relatório da edição** em PDF (layout fixo, pdf-lib) na página do curso.
+Código em `backend/src/dashboards/`; sem migration nova. Volume simulado
+(20 mil certificados, PGlite): ~1,5 s no dashboard mais pesado. **Falta
+conferir** o tempo no Supabase com dados reais. Detalhes nas fases C9–C11
+do [plano de cursos e alunos](cursos-alunos-dashboards/plano-implementacao.md).
+
+¹¹ M12 (22/12/2026): **Usuários** em `/configuracoes/usuarios` (convidar
+por e-mail com nível, tornar owner/admin, desativar/reativar com
+confirmação digitando o nome; convite pendente, 2FA, último acesso e última
+ação). Desativar corta a API na hora e bloqueia o login no Supabase Auth.
+O owner não altera a própria conta; "sempre um owner ativo" continua no
+banco. O convite leva a `/recuperar-senha`, onde a pessoa escolhe a senha.
+**Registro de ações** em `/configuracoes/registro` (filtros na URL: quem,
+tipo de item, ação, item, período, texto; detalhes; link para o item;
+CSV/Excel). **Itens excluídos** completos (abas com totais, busca, quem
+excluiu, período, paginação). Código em `backend/src/settings/` e
+`catalog/deletedItems.ts`. Migration `20261228120000_users_audit.sql` (só
+índices) e variável `APP_URL` (**👤 aplicar no Supabase; incluir
+`APP_URL/recuperar-senha` nas Redirect URLs do Auth**). **Falta conferir**
+o convite de ponta a ponta com o Supabase real (e-mail, link, ban).
 
 ## Por que essa ordem
 

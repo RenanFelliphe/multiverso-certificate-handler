@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Design aprovado em conversa; implementação não iniciada |
+| **Status** | Motor, PDF, API, template padrão (M6, T1–T4) e editor (M9, T5–T9) prontos |
 | **Plano de implementação** | [`plano-implementacao.md`](plano-implementacao.md) |
 | **Depende de** | [Banco de dados](../banco-de-dados/design.md) (§14 lá descreve o impacto) |
-| **Última atualização** | 21/12/2026 |
+| **Última atualização** | 22/12/2026 |
 
 ---
 
@@ -95,8 +95,11 @@ template.
 
 ### 5.2 Peças do editor (front)
 - **Tela:** SVG com zoom e rolagem.
-- **Seleção e transformação:** `react-moveable` (mover, redimensionar,
-  girar, guias magnéticas) + `selecto` (seleção por área).
+- **Seleção e transformação:** alças próprias desenhadas no SVG (mover,
+  redimensionar, girar, guias magnéticas, seleção por área); a matemática
+  fica no motor (`editing.ts`), testada junto com o layout.
+- **Texto na tela:** contornos dos glifos pelo `fontkit` a partir da lista
+  de desenho, idêntico ao PDF; fundo em PDF rasterizado com `pdfjs`.
 - **Edição de texto:** TipTap (sobreposto à caixa de texto), com marcas
   de negrito/itálico/sublinhado/tachado e variáveis como blocos.
 - **Estado:** store única do documento com histórico (desfazer/refazer,
@@ -441,6 +444,8 @@ audit log.
 | Variáveis livres (coluna, fixo, composição) | só variáveis do sistema | cada curso/parceiro tem dados próprios sem mexer em código |
 | Guardar a linha inteira do CSV | guardar só as colunas usadas | variável criada depois ainda encontra o dado |
 | Só A4 | vários tamanhos | é o que se usa; menos casos para testar |
+| Seleção/alças próprias no SVG | `react-moveable` + `selecto` | as alças precisam da rotação e das coordenadas do motor (mm/pt, grupos, tabelas); menos dependências e nada de DOM fora do SVG |
+| Texto da tela por contornos de glifo | texto SVG com `FontFace` | o navegador aplica kerning e arredondamentos diferentes do PDF; os contornos usam as mesmas medidas do motor |
 
 ## 17. Questões em aberto
 

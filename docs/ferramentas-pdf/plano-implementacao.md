@@ -10,10 +10,10 @@ Como implementar o descrito em [`design.md`](design.md).
 | F1 | Planejador de páginas + testes | — | ✅ |
 | F2 | Separador novo (API + tela), sem banco | F1 | ✅ |
 | F3 | Agrupador novo (miniaturas, ordenação), sem banco | — | ✅ |
-| F4 | Histórico (`tool_runs`, Storage 7 dias, limpeza) | Banco fases 1–2 | 🔜 |
-| F5 | Predefinições salvas | F4 | ⬜ |
-| F6 | Gerador e agrupador com certificados do banco | Banco fase 8, Templates T3 | ⬜ |
-| F7 | Reconhecimento de nomes pelo banco | Banco fase 5 | ⬜ |
+| F4 | Histórico (`tool_runs`, Storage 7 dias, limpeza) | Banco fases 1–2 | ✅ (M10) |
+| F5 | Predefinições salvas | F4 | ✅ (M10) |
+| F6 | Gerador e agrupador com certificados do banco | Banco fase 8, Templates T3 | ✅ (M10) |
+| F7 | Reconhecimento de nomes pelo banco | Banco fase 5 | ✅ (M10) |
 
 F1–F3 não dependem do banco e podem ser feitas já.
 
@@ -75,35 +75,54 @@ workspace do `template-engine` (ver Templates T0). `pnpm --filter
       sobe uma vez); mantém o decrypt de cada entrada. Rota antiga
       `/api/pdfs/merge` removida.
 
-## F4 — Histórico ⬜
-- [ ] Toda ferramenta grava `tool_runs` e sobe a saída para
-      `tool-outputs/{run_id}/{nome}`; resposta devolve URL assinada.
-- [ ] Rotina diária na API: apaga do Storage os arquivos com
-      `expires_at < now()` e marca `deleted_at` (idempotente; registra erros).
-- [ ] Tela "Histórico": filtros (ferramenta, usuário, período), baixar,
-      repetir, detalhes; "expirado" quando `deleted_at` preenchido.
+## F4 — Histórico ✅
+- [x] Todo trabalho concluído ou que falhou grava `tool_runs` (gancho
+      `history` de cada handler + `RunRecorder` no motor; único por
+      `job_id`). A saída fica onde o trabalho a montou
+      (`tool-outputs/jobs/{id}/…`), com `expires_at` = 7 dias; o download
+      é por URL assinada (`GET /api/tool-runs/:id/download`; 410 se expirou).
+      Os arquivos enviados não são guardados — só nome, tamanho e páginas.
+- [x] Rotina diária na API (`cleanupToolRuns`, junto da limpeza dos
+      trabalhos, também ao subir): remove o arquivo e marca `deleted_at`;
+      idempotente; erros com `ALERTA` no log.
+- [x] Tela `/ferramentas/historico` (menu Ferramentas › Histórico):
+      filtros na URL, baixar, repetir (gerador do banco: mesmos
+      certificados; separador: mesma configuração após reenviar o PDF;
+      agrupador: certificados do banco de volta + lista dos arquivos a
+      reenviar; ZIP de assinados: volta à edição), detalhes, "expirado".
+      Migration `20261227120000_tool_history.sql` (**👤 aplicar no Supabase**).
 - [x] Remover o armazenamento temporário em memória atual
       (`downloads` Map em `server.ts`) — feito no M3: as três ferramentas
       rodam como trabalhos em partes (`processing_jobs`), com entradas,
       partes e resultado em `tool-outputs/jobs/{id}/` e limpeza após 7 dias.
       Falta aqui ligar cada trabalho concluído a um `tool_runs`.
 
-## F5 — Predefinições ⬜
+## F5 — Predefinições ✅
 - [x] Tabela `tool_presets` já na migration `20261221130000`.
-- [ ] Salvar configuração atual como predefinição; lista no topo do
-      separador; owner apaga qualquer uma, admin só as suas.
+- [x] "Salvar como predefinição" no separador: páginas marcadas fixas ou
+      contadas do fim (`last-N`), e o bloco Certisign salvo como detecção
+      (`rulesForPreset` no page-planner); lista "Salvas" no seletor;
+      atualizar/apagar: owner qualquer uma, admin só as suas
+      (`/api/tool-presets`, audit `tool_preset.*`).
 
-## F6 — Com certificados do banco ⬜
-- [ ] Gerador: seleção por filtros (curso, edição, status, aluno);
-      assinados vêm do Storage; pendentes são gerados pelo template com
-      sufixo `-sem-assinatura`.
-- [ ] ZIP em pastas `Curso/Edição/`.
-- [ ] Agrupador: adicionar certificados do banco à lista.
+## F6 — Com certificados do banco ✅
+- [x] Gerador ("Gerar PDFs", aba "Certificados do banco"): por filtros
+      (curso, edição, status, aluno) ou caixas de seleção, até 2000;
+      assinados vêm do Storage; em lote saem da versão congelada; pendentes
+      são desenhados com o template atual da edição e recebem
+      `-sem-assinatura` (também no CSV avulso). Cancelados nunca entram.
+      Atalho "Gerar PDFs destes certificados" na lista de certificados.
+- [x] ZIP em pastas `Curso/Edição/`.
+- [x] Agrupador: "+ Certificados do banco" mistura certificados e arquivos
+      enviados; ordenar por curso/edição.
 
-## F7 — Reconhecimento pelo banco ⬜
-- [ ] Busca, no texto de cada página, `nameKey` de alunos (incluindo
+## F7 — Reconhecimento pelo banco ✅
+- [x] Busca, no texto de cada página, `nameKey` de alunos (incluindo
       apelidos de mesclagem) e cursos; escolhe a melhor combinação;
-      empate/ausência → nome por número de página + aviso.
+      empate/ausência → nome por número de página + aviso
+      (`tools/recognizer.ts`; o banco tem prioridade, o reconhecimento pelo
+      modelo do certificado fica como reserva; a prévia usa
+      `POST /api/tools/recognize`, a mesma busca do corte).
 
 ## Riscos
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | F1–F3 implementadas (M2, 21/12/2026); F4–F7 dependem do banco |
+| **Status** | F1–F3 implementadas (M2, 21/12/2026); F4–F7 implementadas (M10, 22/12/2026) |
 | **Plano de implementação** | [`plano-implementacao.md`](plano-implementacao.md) |
 | **Migration** | [`20261221130000_courses_editions_tools.sql`](../../prisma/migrations/20261221130000_courses_editions_tools.sql) (`tool_runs`, `tool_presets`, bucket `tool-outputs`) |
 | **Relacionados** | [Banco](../banco-de-dados/design.md) · [Templates](../templates/design.md) · [Cursos, alunos e dashboards](../cursos-alunos-dashboards/design.md) |
