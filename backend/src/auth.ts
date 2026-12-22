@@ -215,6 +215,12 @@ export function requireRole(role: Role) {
   };
 }
 
+/** Same check as requireRole('owner'), for rules that depend on the item (e.g. a signed certificate). */
+export function assertOwner(user: AuthUser, message = 'só o owner pode fazer isso'): void {
+  if (user.role !== 'owner') throw new UserError(message, 403, 'forbidden');
+  if (user.aal !== 'aal2') throw new UserError(MFA_MESSAGES.mfa_required, 403, 'mfa_required');
+}
+
 /** Lets through only the user who owns the item, or an owner. */
 export function assertOwnerOrSelf(user: AuthUser, ownerId: string | null): void {
   if (user.role !== 'owner' && user.id !== ownerId) {

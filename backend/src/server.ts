@@ -20,6 +20,10 @@
 // Templates (templates/routes.ts): /api/templates, /api/template-assets,
 // /api/fonts, /api/courses/:id/template, /api/editions/:id/template.
 //
+// Consultation (certificates/routes.ts, M8): /api/certificates (list,
+// detail, correct, cancel, second copy, download) and /api/search.
+// Student timeline, merge and the reversible deletion are in catalog/routes.ts.
+//
 // Signing batches (batches/routes.ts): /api/signing-batches — create from
 // pending certificates, single PDF (job batch_generate), signed return
 // (job signed_return), cancel (owner).
@@ -35,6 +39,7 @@ import { parseSplitConfig } from '@certificados/page-planner';
 import { audit } from './audit';
 import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
 import { catalogRouter } from './catalog/routes';
+import { certificatesRouter } from './certificates/routes';
 import { generateCertificate } from './certificateGenerator';
 import config from './config';
 import { createPostgresDb, type Db } from './db';
@@ -291,6 +296,7 @@ export function createApp(deps: AppDeps): express.Express {
 
   // Registration: lists, courses, editions, students (catalog/routes.ts).
   app.use('/api', catalogRouter(deps.db));
+  app.use('/api', certificatesRouter(deps.db, deps.certificateFiles));
   app.use('/api', importsRouter(deps.db, upload, dbResources(deps.db, deps.templateFiles)));
   app.use('/api', templatesRouter(deps.db, deps.templateFiles, upload));
   app.use(

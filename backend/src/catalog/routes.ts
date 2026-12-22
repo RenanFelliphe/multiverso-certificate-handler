@@ -21,12 +21,28 @@
 //   GET   /api/students?q&course&edition&page&pageSize
 //   GET   /api/students/:id
 //   PATCH /api/students/:id
+//   GET   /api/students/:id/timeline
+//   GET   /api/students/:id/merge-preview?other=   (owner)
+//   POST  /api/students/:id/merge { studentId }    (owner) — :id stays, studentId is removed
+//
+// Reversible deletion (owner, M8 — docs/arquitetura/design.md §2):
+//   DELETE /api/{courses|editions|students}/:id
+//   POST   /api/{courses|editions|students}/:id/restore
+//   GET    /api/deleted?kind&q&by&from&to&page     deleted items (catalog/deletedItems.ts)
+//
+// GET /api/courses/:id and /api/courses/:id/editions carry the indicators
+// of the course page (C4).
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { requireRole, type AuthUser } from '../auth';
 import type { Db } from '../db';
 import { courseFilters, createCourse, getCourse, listCourses, updateCourse } from './courses';
+import { deleteItem, restoreItem, type DeletableKind } from './deletion';
+import { listDeleted } from './deletedItems';
 import { createEdition, getEdition, listEditions, setEditionStatus, updateEdition } from './editions';
+import { courseIndicators, editionIndicators } from './indicators';
+import { mergePreview, mergeStudents } from './merge';
+import { studentTimeline } from './timeline';
 import { idParam } from './input';
 import { allLists, createItem, listKind, updateItem } from './lists';
 import { getStudent, listStudents, updateStudent } from './students';
@@ -87,7 +103,8 @@ export function catalogRouter(db: Db): Router {
   router.get(
     '/courses/:id',
     wrap(async (req, res) => {
-      res.json(await getCourse(db, courseId(req)));
+      const id = courseId(req);
+      res.json({ ...(await getCourse(db, id)), indicators: await courseIndicators(db, id) });
     })
   );
   router.patch(
@@ -101,7 +118,8 @@ export function catalogRouter(db: Db): Router {
     wrap(async (req, res) => {
       const id = courseId(req);
       await getCourse(db, id); // 404 for a missing/deleted course
-      res.json({ items: await listEditions(db, id) });
+      const indicators = await editionIndicators(db, id);
+      res.json({ items: (await listEditions(db, id)).map((e) => ({ ...e, indicators: indicators[e.id] ?? null })) });
     })
   );
   router.post(
@@ -154,6 +172,57 @@ export function catalogRouter(db: Db): Router {
     '/students/:id',
     wrap(async (req, res) => {
       res.json(await updateStudent(db, userOf(req), studentId(req), req.body));
+    })
+  );
+  router.get(
+    '/students/:id/timeline',
+    wrap(async (req, res) => {
+      res.json({ items: await studentTimeline(db, studentId(req)) });
+    })
+  );
+  router.get(
+    '/students/:id/merge-preview',
+    owner,
+    wrap(async (req, res) => {
+      const other = idParam(req.query.other, 'o aluno a mesclar não foi encontrado');
+      res.json(await mergePreview(db, studentId(req), other));
+    })
+  );
+  router.post(
+    '/students/:id/merge',
+    owner,
+    wrap(async (req, res) => {
+      res.json(await mergeStudents(db, userOf(req), studentId(req), req.body));
+    })
+  );
+
+  // Reversible deletion (owner) ----------------------------------------
+  const deletable: [string, DeletableKind, (req: Request) => string][] = [
+    ['courses', 'course', courseId],
+    ['editions', 'edition', editionId],
+    ['students', 'student', studentId],
+  ];
+  for (const [path, kind, readId] of deletable) {
+    router.delete(
+      `/${path}/:id`,
+      owner,
+      wrap(async (req, res) => {
+        res.json(await deleteItem(db, userOf(req), kind, readId(req)));
+      })
+    );
+    router.post(
+      `/${path}/:id/restore`,
+      owner,
+      wrap(async (req, res) => {
+        res.json(await restoreItem(db, userOf(req), kind, readId(req)));
+      })
+    );
+  }
+  router.get(
+    '/deleted',
+    owner,
+    wrap(async (req, res) => {
+      res.json(await listDeleted(db, req.query as Record<string, unknown>));
     })
   );
 
