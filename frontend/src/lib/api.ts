@@ -184,8 +184,12 @@ export interface JobView<R = unknown> {
   result: (R & { expired: boolean }) | null;
 }
 
-export function startGenerateJob(students: Student[], format: GenerateFormat): Promise<JobView<GenerateResponse>> {
-  return json("/api/jobs/generate", jsonBody("POST", { students, format }));
+export function startGenerateJob(
+  students: Student[],
+  format: GenerateFormat,
+  sourceFileName?: string
+): Promise<JobView<GenerateResponse>> {
+  return json("/api/jobs/generate", jsonBody("POST", { students, format, sourceFileName }));
 }
 
 /** Split tool: the PDF plus the configuration the preview was planned with. */
@@ -198,9 +202,10 @@ export function startSplitJob(file: File, config: SplitConfig): Promise<JobView<
 
 /**
  * Merge tool: each distinct file is uploaded once; `order` lists, for
- * every item of the result, the index of its file (repeats = duplicates).
+ * every item of the result, the index of its file (repeats = duplicates)
+ * or `{ certificate: id }` for a certificate of the database.
  */
-export function startMergeJob(files: File[], order: number[], fileName: string): Promise<JobView<MergeResponse>> {
+export function startMergeJob(files: File[], order: (number | { certificate: string })[], fileName: string): Promise<JobView<MergeResponse>> {
   const body = new FormData();
   files.forEach((file) => body.append("files", file));
   body.append("order", JSON.stringify(order));

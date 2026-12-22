@@ -15,7 +15,7 @@ import { useMe } from "@/lib/auth";
 export type ToolSection = "generate" | "separate" | "merge";
 
 export const TOOLS: { id: ToolSection; label: string; hint: string; step: string }[] = [
-  { id: "generate", step: "01", label: "Emitir certificados", hint: "Planilha → PDF para assinar" },
+  { id: "generate", step: "01", label: "Gerar PDFs", hint: "Do banco ou de uma planilha" },
   { id: "separate", step: "02", label: "Separar PDF", hint: "Retorno Certisign e outros" },
   { id: "merge", step: "+", label: "Agrupar PDFs", hint: "Juntar vários em um" },
 ];
@@ -54,6 +54,13 @@ const ISSUING: NavLink[] = [
     icon: icon("M12 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-3 2.5L8 22l4-2 4 2-1-4.5"),
   },
 ];
+
+const HISTORY: NavLink = {
+  href: "/ferramentas/historico",
+  label: "Histórico",
+  hint: "Execuções (arquivos por 7 dias)",
+  icon: icon("M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"),
+};
 
 const REGISTRATION: NavLink[] = [
   {
@@ -185,11 +192,12 @@ export function AppShell({
                 {content}
               </button>
             ) : (
-              <Link key={t.id} href={`/?secao=${t.id}`} className={itemClass(false)}>
+              <Link key={t.id} href={`/ferramentas?secao=${t.id}`} className={itemClass(false)}>
                 {content}
               </Link>
             );
           })}
+          {linkItem(HISTORY)}
 
           <GroupTitle>Cadastros</GroupTitle>
           {REGISTRATION.map(linkItem)}

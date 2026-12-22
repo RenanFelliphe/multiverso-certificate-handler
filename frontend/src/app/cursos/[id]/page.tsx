@@ -3,17 +3,19 @@
 // Course page (docs/cursos-alunos-dashboards/design.md §4): attributes and
 // indicators of the course, then the editions in collapsible sections,
 // most recent first, each with its indicators and its certificates. The
-// owner also deletes (reversibly) the course or an edition.
-// ZIP download and list export arrive with M10; edition report (PDF) and
-// the link to the course dashboard with M11.
+// owner also deletes (reversibly) the course or an edition, and anyone
+// downloads the signed ones (ZIP) and exports the lists. Edition report
+// (PDF) and the link to the course dashboard arrive with M11.
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
 import { CertificateTable, Pager } from "@/components/CertificateTable";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useBulkDownload } from "@/components/BulkDownload";
 import { CourseTemplate } from "@/components/CourseTemplate";
 import { EditionForm } from "@/components/EditionForm";
+import { ExportButtons } from "@/components/ExportButtons";
 import { Alert, Button, Card, EmptyState, LinkButton, LoadingBlock, Modal, Pill, Stat } from "@/components/ui";
 import { RequireAuth, useMe } from "@/lib/auth";
 import {
@@ -66,6 +68,7 @@ function CourseDetail() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [refresh, setRefresh] = useState(0);
+  const bulk = useBulkDownload();
 
   const load = useCallback(
     () =>
@@ -160,6 +163,15 @@ function CourseDetail() {
             <LinkButton href={`/certificados?course=${course.id}`} variant="secondary">
               Certificados
             </LinkButton>
+            <Button
+              variant="secondary"
+              loading={bulk.busy}
+              disabled={!ind || ind.byStatus.signed === 0}
+              onClick={() => void bulk.start({ course: course.id, label: `“${course.name}”` })}
+            >
+              Baixar assinados (ZIP)
+            </Button>
+            <ExportButtons kind="certificates" filters={{ course: course.id }} label="Exportar certificados" />
             <LinkButton href={`/cursos/${course.id}/editar`} variant="secondary">
               Editar
             </LinkButton>
@@ -202,8 +214,12 @@ function CourseDetail() {
               <h2 className="text-lg font-bold text-ink-900">Edições</h2>
               <p className="text-sm text-ink-500">Turmas ou remessas. Toda importação de certificados vai para uma edição.</p>
             </div>
-            {course.active && <Button onClick={() => setEditing("new")}>+ Edição</Button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <ExportButtons kind="editions" filters={{ course: course.id }} label="Exportar edições" />
+              {course.active && <Button onClick={() => setEditing("new")}>+ Edição</Button>}
+            </div>
           </div>
+          <div className="mb-4">{bulk.panel}</div>
 
           {editions === null ? (
             <LoadingBlock />
@@ -254,6 +270,15 @@ function CourseDetail() {
                         </p>
                       </button>
                       <div className="flex flex-wrap gap-1">
+                        <Button
+                          variant="ghost"
+                          loading={bulk.busy}
+                          disabled={!i || i.byStatus.signed === 0}
+                          onClick={() => void bulk.start({ edition: e.id, label: `“${e.name}”` })}
+                        >
+                          Baixar assinados
+                        </Button>
+                        <ExportButtons kind="certificates" filters={{ edition: e.id }} label="Lista" />
                         <Button variant="ghost" onClick={() => setEditing(e)}>
                           Editar
                         </Button>

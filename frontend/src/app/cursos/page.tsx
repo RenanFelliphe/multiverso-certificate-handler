@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { ExportButtons } from "@/components/ExportButtons";
 import { Alert, Card, EmptyState, LinkButton, LoadingBlock, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
 import {
@@ -136,6 +137,7 @@ function CourseList() {
             Limpar filtros
           </button>
         )}
+        <ExportButtons kind="courses" filters={filters} />
       </div>
 
       {error && <Alert kind="error">{error}</Alert>}

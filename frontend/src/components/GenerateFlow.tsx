@@ -141,7 +141,7 @@ export function GenerateFlow({ onGoToSeparate }: { onGoToSeparate?: () => void }
     setResult(null);
     const chosen = [...selected].sort((a, b) => a - b).map((i) => toStudent(students[i]));
     try {
-      const done = await runner.run(() => startGenerateJob(chosen, format));
+      const done = await runner.run(() => startGenerateJob(chosen, format, analysis?.fileName));
       setResult(done.result as unknown as GenerateResponse);
     } catch {
       // shown by <JobStatus>

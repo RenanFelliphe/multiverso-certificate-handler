@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, assembleJob, cancelJob, getJob, retryJob, runJobPart, type JobView } from "./api";
 
-export type ToolKey = "generate" | "split" | "merge";
+export type ToolKey = "generate" | "generate-db" | "split" | "merge" | "bulk";
 
 const storageKey = (tool: ToolKey) => `job:${tool}`;
 const remember = (tool: ToolKey, id: string) => localStorage.setItem(storageKey(tool), id);

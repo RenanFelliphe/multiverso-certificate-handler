@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { ExportButtons } from "@/components/ExportButtons";
 import { Alert, Button, Card, EmptyState, LoadingBlock, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
 import { formatDate, listCourses, listStudents, type Course, type StudentPage } from "@/lib/catalog";
@@ -107,7 +108,9 @@ function StudentList() {
             </option>
           ))}
         </select>
+        <ExportButtons kind="students" filters={{ q: params.get("q"), course: params.get("course") }} />
       </div>
+      <p className="text-xs text-ink-500">A exportação de alunos não inclui telefone nem data de nascimento (LGPD).</p>
 
       {error && <Alert kind="error">{error}</Alert>}
 

@@ -10,6 +10,7 @@ import {
   resolveDetections,
   resolveRoles,
   rolesToRules,
+  rulesForPreset,
   templateRecognizer,
   type NamingRule,
   type PageAssignment,
@@ -21,9 +22,10 @@ import {
 import { formatBytes, getConfig, startSplitJob, type SplitResponse } from "@/lib/api";
 import { useJobRunner } from "@/lib/jobs";
 import { closePdf, openPdf, readPageTexts, type PdfDoc } from "@/lib/pdf";
+import { createPreset, deletePreset, listPresets, recognizePages, updatePreset, type ToolPreset } from "@/lib/tools";
 import { PdfThumbnail } from "./PdfThumbnail";
 import { JobStatus } from "./JobStatus";
-import { Alert, Button, Card, DownloadButton, FileDrop, StepTitle, fieldClass } from "./ui";
+import { Alert, Button, Card, DownloadButton, FileDrop, Modal, StepTitle, fieldClass } from "./ui";
 
 const ROLE_LABEL: Record<PageRole, string> = { split: "Separar", exclude: "Excluir", attach: "Anexar" };
 const ROLE_STYLE: Record<PageRole, string> = {
@@ -46,13 +48,21 @@ function freshRoles(total: number): PageAssignment[] {
   return Array.from({ length: total }, (_, i) => ({ page: i + 1, role: "split", ownFile: false, position: "after" }));
 }
 
-export function SplitTool() {
+export function SplitTool({ repeat = null }: { repeat?: { config: SplitConfig; sourceFileName: string } | null }) {
   const [file, setFile] = useState<File | null>(null);
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [opening, setOpening] = useState(false);
   const [texts, setTexts] = useState<string[] | null>(null);
   const [textProgress, setTextProgress] = useState(0);
   const [recognizer, setRecognizer] = useState<((text: string) => Recognized | null) | null>(null);
+  // Names looked up in the database (F7), page by page; null while loading or when it failed.
+  const [dbLookup, setDbLookup] = useState<{ for: string[]; value: { pages: (Recognized | null)[]; notes: string[] } | "failed" } | null>(
+    null
+  );
+  const [saved, setSaved] = useState<ToolPreset<SplitConfig>[]>([]);
+  /** Save dialog: true = new preset, a preset = overwrite it. */
+  const [saving, setSaving] = useState<boolean | ToolPreset<SplitConfig>>(false);
+  const repeatApplied = useRef(false);
 
   const [roles, setRoles] = useState<PageAssignment[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -63,7 +73,7 @@ export function SplitTool() {
   const [namingKind, setNamingKind] = useState<NamingKind>("recognize");
   const [pattern, setPattern] = useState("Certificado - {n}");
   const [presetId, setPresetId] = useState("");
-  const [sheets, setSheets] = useState("2");
+  const [sheets, setSheets] = useState("1");
   const [presetNote, setPresetNote] = useState<{ kind: "info" | "warning"; text: string } | null>(null);
 
   const runner = useJobRunner("split");
@@ -83,6 +93,7 @@ export function SplitTool() {
       drag.current.active = false;
     };
     window.addEventListener("pointerup", stop);
+    listPresets<SplitConfig>("split").then(setSaved, () => setSaved([]));
     return () => window.removeEventListener("pointerup", stop);
   }, []);
 
@@ -98,6 +109,20 @@ export function SplitTool() {
     };
   }, [doc]);
 
+  // Who each page belongs to, looked up in the database — the same lookup the API does when splitting.
+  useEffect(() => {
+    if (!texts) return;
+    let cancelled = false;
+    recognizePages(texts)
+      .then((r) => !cancelled && setDbLookup({ for: texts, value: r }))
+      .catch(() => !cancelled && setDbLookup({ for: texts, value: "failed" }));
+    return () => {
+      cancelled = true;
+    };
+  }, [texts]);
+
+  // Only the lookup made for the texts on screen counts (another file may still be answering).
+  const dbNames = dbLookup && dbLookup.for === texts ? dbLookup.value : null;
   const total = doc?.numPages ?? 0;
   const mode: SplitMode =
     modeKind === "everyN" ? { kind: "everyN", n: Number(everyN) } : modeKind === "ranges" ? { kind: "ranges", ranges } : { kind: "single" };
@@ -108,10 +133,16 @@ export function SplitTool() {
     plan && file
       ? nameFiles(plan, naming, {
           sourceFileName: file.name,
-          recognize: texts && recognizer ? (f) => recognizer(texts[f.contentPages[0] - 1] ?? "") : undefined,
+          recognize:
+            dbNames && dbNames !== "failed"
+              ? (f) => dbNames.pages[f.contentPages[0] - 1] ?? null
+              : texts && recognizer
+                ? (f) => recognizer(texts[f.contentPages[0] - 1] ?? "")
+                : undefined,
         })
       : null;
-  const namesPending = namingKind === "recognize" && (!texts || !recognizer);
+  const namesPending = namingKind === "recognize" && (!texts || dbNames === null || (dbNames === "failed" && !recognizer));
+  const recognitionNotes = dbNames && dbNames !== "failed" ? dbNames.notes : [];
   const certisignTail = texts ? detectCertisignTail(texts) : null;
   const attached = roles.filter((r) => r.role === "attach");
 
@@ -154,19 +185,28 @@ export function SplitTool() {
     updateRoles(roles.map((r) => (r.page === page ? { ...r, ...patch } : r)));
   };
 
-  const applyPreset = (id: string, sheetCount: number) => {
-    setPresetId(id);
-    setPresetNote(null);
-    const preset = BUILTIN_PRESETS.find((p) => p.id === id);
-    if (!preset || !texts) return;
-    const built = preset.build(sheetCount);
-    const { config: resolved, detections } = resolveDetections(built, texts);
+  /** Puts a configuration (built-in preset, saved preset, repeated run) on screen. */
+  const applyConfig = (built: SplitConfig, pageTexts: string[], label: string | null) => {
+    const { config: resolved, detections } = resolveDetections(built, pageTexts);
     const plainRules = resolved.rules.filter((r) => r.select.kind === "pages");
-    updateRoles(resolveRoles(total, plainRules).roles);
+    const { roles: next, errors } = resolveRoles(total, plainRules);
+    updateRoles(next);
     setModeKind(built.mode.kind);
     if (built.mode.kind === "everyN") setEveryN(String(built.mode.n));
+    if (built.mode.kind === "ranges") setRanges(built.mode.ranges);
     setOutput(built.output);
     setNamingKind(built.naming.kind);
+    if (built.naming.kind === "pattern") setPattern(built.naming.pattern);
+    if (errors.length > 0) {
+      setPresetNote({ kind: "warning", text: `Parte da configuração não se aplica a este PDF: ${errors.join("; ")}` });
+      return;
+    }
+    if (label) setPresetNote({ kind: "info", text: label });
+    return detections;
+  };
+
+  const applyPresetDetections = (detections: ReturnType<typeof resolveDetections>["detections"] | undefined) => {
+    if (!detections || detections.length === 0) return;
     const missing = detections.filter((d) => !d.pages);
     if (missing.length > 0) {
       setPresetNote({
@@ -186,6 +226,27 @@ export function SplitTool() {
       }
     }
   };
+
+  const applyPreset = (id: string, sheetCount: number) => {
+    setPresetId(id);
+    setPresetNote(null);
+    if (!texts) return;
+    if (id.startsWith("saved:")) {
+      const preset = saved.find((p) => `saved:${p.id}` === id);
+      if (preset) applyPresetDetections(applyConfig(preset.config, texts, `Predefinição “${preset.name}” aplicada.`));
+      return;
+    }
+    const preset = BUILTIN_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    applyPresetDetections(applyConfig(preset.build(sheetCount), texts, null));
+  };
+
+  // Repeating a run from the history: applied once the new file's text is read.
+  useEffect(() => {
+    if (!repeat || !texts || !doc || repeatApplied.current) return;
+    repeatApplied.current = true;
+    applyPresetDetections(applyConfig(repeat.config, texts, "Configuração da execução repetida aplicada."));
+  }, [texts, doc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- selection ---------------------------------------------------------
   const toggle = (page: number, value?: boolean) => {
@@ -253,6 +314,14 @@ export function SplitTool() {
             onFiles={([f]) => onFile(f)}
             disabled={running || opening}
           />
+          {repeat && !doc && (
+            <div className="mt-4">
+              <Alert kind="info">
+                Repetindo uma separação{repeat.sourceFileName ? ` de “${repeat.sourceFileName}”` : ""}: envie o PDF de novo (os arquivos
+                enviados não ficam guardados) e a mesma configuração será aplicada.
+              </Alert>
+            </div>
+          )}
           {error && !doc && (
             <div className="mt-4">
               <Alert kind="error">{error}</Alert>
@@ -273,7 +342,7 @@ export function SplitTool() {
                 title="Escolha o papel de cada página"
                 description="Clique para selecionar (arraste para selecionar várias, Shift+clique para um intervalo) e aplique um papel. Páginas anexadas entram em todos os arquivos."
                 aside={
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <label className="text-xs font-semibold text-ink-500" htmlFor="split-preset">
                       Predefinição
                     </label>
@@ -282,27 +351,72 @@ export function SplitTool() {
                       className={fieldClass}
                       value={presetId}
                       disabled={!texts}
-                      onChange={(e) => applyPreset(e.target.value, Number(sheets) || 2)}
+                      onChange={(e) => applyPreset(e.target.value, Number(sheets) || 1)}
                     >
                       <option value="">{texts ? "Nenhuma" : `Lendo texto… ${textProgress}/${total}`}</option>
-                      {BUILTIN_PRESETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
+                      <optgroup label="Do sistema">
+                        {BUILTIN_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {saved.length > 0 && (
+                        <optgroup label="Salvas">
+                          {saved.map((p) => (
+                            <option key={p.id} value={`saved:${p.id}`}>
+                              {p.name}
+                              {p.createdBy ? ` — ${p.createdBy.name}` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
-                    {presetId === "certisign-n" && (
-                      <input
-                        aria-label="Folhas por certificado"
-                        type="number"
-                        min={2}
-                        className={`${fieldClass} w-20`}
-                        value={sheets}
-                        onChange={(e) => {
-                          setSheets(e.target.value);
-                          if (Number(e.target.value) >= 1) applyPreset("certisign-n", Number(e.target.value));
-                        }}
-                      />
+                    <Button variant="ghost" onClick={() => setSaving(true)} disabled={!plan.ok}>
+                      Salvar como predefinição
+                    </Button>
+                    {(() => {
+                      const current = saved.find((p) => `saved:${p.id}` === presetId);
+                      if (!current?.canEdit) return null;
+                      return (
+                        <>
+                          <Button variant="ghost" onClick={() => setSaving(current)}>
+                            Atualizar
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              if (!window.confirm(`Apagar a predefinição “${current.name}” para todos?`)) return;
+                              void deletePreset(current.id)
+                                .then(() => {
+                                  setSaved((list) => list.filter((p) => p.id !== current.id));
+                                  setPresetId("");
+                                  setPresetNote(null);
+                                })
+                                .catch((err: Error) => setPresetNote({ kind: "warning", text: err.message }));
+                            }}
+                          >
+                            Apagar
+                          </Button>
+                        </>
+                      );
+                    })()}
+                    {BUILTIN_PRESETS.find((p) => p.id === presetId)?.askSheets && (
+                      <label className="flex items-center gap-2 text-sm text-ink-600">
+                        <input
+                          aria-label="Páginas por aluno"
+                          type="number"
+                          min={1}
+                          max={10}
+                          className={`${fieldClass} w-20`}
+                          value={sheets}
+                          onChange={(e) => {
+                            setSheets(e.target.value);
+                            if (Number(e.target.value) >= 1) applyPreset(presetId, Number(e.target.value));
+                          }}
+                        />
+                        página(s) por aluno
+                      </label>
                     )}
                   </div>
                 }
@@ -313,7 +427,7 @@ export function SplitTool() {
                   <Alert kind="info">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <span>Este PDF parece ter sido assinado pelo Certisign (protocolo a partir da página {certisignTail.from}).</span>
-                      <Button variant="secondary" onClick={() => applyPreset("certisign", 1)}>
+                      <Button variant="secondary" onClick={() => applyPreset("certisign", Number(sheets) || 1)}>
                         Usar “Retorno Certisign”
                       </Button>
                     </div>
@@ -525,7 +639,11 @@ export function SplitTool() {
                   </Alert>
                 )}
                 {(() => {
-                  const warnings = [...plan.warnings, ...(output === "zip" && !namesPending && named ? named.warnings : [])];
+                  const warnings = [
+                    ...plan.warnings,
+                    ...(output === "zip" && !namesPending && named ? named.warnings : []),
+                    ...(output === "zip" && namingKind === "recognize" ? recognitionNotes : []),
+                  ];
                   return (
                     warnings.length > 0 && (
                       <Alert kind="warning">
@@ -610,7 +728,104 @@ export function SplitTool() {
           </>
         )}
       </div>
+
+      {saving && doc && (
+        <SavePresetDialog
+          target={saving === true ? null : saving}
+          roles={roles}
+          tail={certisignTail ? { from: certisignTail.from, to: certisignTail.to } : null}
+          base={{ mode, output, naming }}
+          onClose={() => setSaving(false)}
+          onSaved={(preset) => {
+            setSaved((list) => [...list.filter((p) => p.id !== preset.id), preset].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+            setPresetId(`saved:${preset.id}`);
+            setPresetNote({ kind: "info", text: `Predefinição “${preset.name}” salva — fica disponível para todos.` });
+            setSaving(false);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * Saving the configuration on screen as a preset (design §5.6–5.7): page
+ * numbers fixed or counted from the end, and the Certisign block stored as
+ * its detection when the attached pages are exactly that block.
+ */
+function SavePresetDialog({
+  target,
+  roles,
+  tail,
+  base,
+  onClose,
+  onSaved,
+}: {
+  target: ToolPreset<SplitConfig> | null;
+  roles: PageAssignment[];
+  tail: { from: number; to: number } | null;
+  base: Omit<SplitConfig, "rules">;
+  onClose: () => void;
+  onSaved: (preset: ToolPreset<SplitConfig>) => void;
+}) {
+  const [name, setName] = useState(target?.name ?? "");
+  const [relative, setRelative] = useState(true);
+  const tailAttached = !!tail && roles.slice(tail.from - 1, tail.to).every((r) => r.role === "attach");
+  const [detect, setDetect] = useState(tailAttached);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hasMarked = roles.some((r) => r.role !== "split");
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const config: SplitConfig = { ...base, rules: rulesForPreset(roles, { relative, tail: detect ? tail : null }) };
+      const preset = target ? await updatePreset(target.id, { name, config }) : await createPreset("split", name, config);
+      onSaved(preset as ToolPreset<SplitConfig>);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={target ? `Atualizar “${target.name}”` : "Salvar como predefinição"} onClose={onClose}>
+      <div className="space-y-4 text-sm text-ink-700">
+        <label className="block">
+          <span className="mb-1 block font-semibold">Nome</span>
+          <input className={`${fieldClass} w-full`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoFocus />
+        </label>
+        {hasMarked && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 font-semibold">Páginas marcadas (excluir / anexar)</legend>
+            <Radio name="preset-pages" checked={relative} onChange={() => setRelative(true)}>
+              Contadas a partir do fim (“últimas 2”) — serve para PDFs de outro tamanho
+            </Radio>
+            <Radio name="preset-pages" checked={!relative} onChange={() => setRelative(false)}>
+              Números fixos (página 1, 2…)
+            </Radio>
+          </fieldset>
+        )}
+        {tailAttached && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="accent-brand-600" checked={detect} onChange={(e) => setDetect(e.target.checked)} />
+            Detectar o bloco final do Certisign pelo texto (o tamanho muda de um PDF para outro)
+          </label>
+        )}
+        <p className="text-xs text-ink-500">Predefinições ficam disponíveis para todos os usuários.</p>
+        {error && <Alert kind="error">{error}</Alert>}
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={save} loading={busy} disabled={name.trim().length === 0}>
+            Salvar
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

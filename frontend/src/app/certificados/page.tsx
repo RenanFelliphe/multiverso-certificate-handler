@@ -7,6 +7,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
 import { CertificateTable, Pager } from "@/components/CertificateTable";
+import { ExportButtons } from "@/components/ExportButtons";
 import { Alert, Card, EmptyState, FormField, LoadingBlock, fieldClass } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
 import { CERTIFICATE_STATUS, listCourses, listEditions, type Course, type Edition } from "@/lib/catalog";
@@ -143,6 +144,16 @@ function CertificateList() {
           </p>
         )}
       </Card>
+
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <ExportButtons kind="certificates" filters={filters} />
+        <a
+          href={`/ferramentas${query({ secao: "generate", origem: "banco", course: filters.course, edition: filters.edition, status: filters.status })}`}
+          className="text-xs font-semibold text-brand-700 hover:underline"
+        >
+          Gerar PDFs destes certificados →
+        </a>
+      </div>
 
       <div role="tablist" className="flex flex-wrap gap-2">
         {[{ value: "", label: "Todos", count: page ? Object.values(page.byStatus).reduce((a, b) => a + b, 0) : null }]
