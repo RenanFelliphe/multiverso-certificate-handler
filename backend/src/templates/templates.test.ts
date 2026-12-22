@@ -1,0 +1,424 @@
+// Templates (M6: T1 migration + T4 API) through the real API on the real
+// schema (PGlite), with in-memory buckets.
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { PDFDocument } from 'pdf-lib';
+import { formatPersonName, nameKey } from '../nameNormalizer';
+import { startTestApp, type TestApp } from '../testing/testApp';
+import { DEFAULT_TEMPLATE_NAME } from './defaultTemplate';
+import { BUILTIN_FONT_DIR } from './resources';
+import { seedTemplates } from './seed';
+import { effectiveTemplate } from './service';
+
+const style = { fontFamily: 'Montserrat', fontSize: 14, color: '#333333' };
+
+function doc(runs: unknown[], extra: Record<string, unknown> = {}, box: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: 1,
+    ...extra,
+    pages: [
+      {
+        id: 'p1',
+        elements: [{ id: 'texto', name: 'Texto', type: 'text', x: 100, y: 100, width: 500, height: 60, style, paragraphs: [{ runs }], ...box }],
+      },
+    ],
+  };
+}
+
+const withName = doc([{ text: 'Certificamos que ' }, { variable: 'nome', style: { bold: true } }, { text: ' concluiu.' }]);
+
+async function fixture(t: TestApp) {
+  const [course] = await t.db.query<{ id: string }>(
+    `insert into public.courses (name, name_key, default_hours) values ('Excel Básico', 'excel basico', 8) returning id`
+  );
+  const [edition] = await t.db.query<{ id: string }>(
+    `insert into public.editions (course_id, name, starts_on, ends_on, modality, city, instructors)
+     values ($1, 'Turma Nov/2026', '2026-11-01', '2026-11-30', 'live_online', 'Cataguases', 'Ana Lima') returning id`,
+    [course.id]
+  );
+  const [student] = await t.db.query<{ id: string }>(
+    `insert into public.students (name, name_key, email, city, state) values ($1, $2, 'claudia@exemplo.com', 'Leopoldina', 'MG') returning id`,
+    [formatPersonName('cláudia cristina da silva'), nameKey('Cláudia Cristina da Silva')]
+  );
+  const [certificate] = await t.db.query<{ id: string }>(
+    `insert into public.certificates (student_id, course_id, edition_id, completion_date, source_data)
+     values ($1, $2, $3, '2026-11-30', '{"CPF": "123.456.789-00"}'::jsonb) returning id`,
+    [student.id, course.id, edition.id]
+  );
+  return { courseId: course.id, editionId: edition.id, certificateId: certificate.id };
+}
+
+function form(fields: Record<string, string | { name: string; bytes: Uint8Array; type: string }>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (typeof value === 'string') data.append(key, value);
+    else data.append(key, new Blob([Buffer.from(value.bytes)], { type: value.type }), value.name);
+  }
+  return data;
+}
+
+/** 1×1 PNG. */
+const PNG = Uint8Array.from(
+  Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+);
+
+describe('templates', () => {
+  let t: TestApp;
+  let admin: string;
+  let ids: Awaited<ReturnType<typeof fixture>>;
+
+  before(async () => {
+    t = await startTestApp();
+    admin = t.login(await t.db.createUser({ role: 'admin', name: 'Ana Admin' }));
+    ids = await fixture(t);
+  });
+  after(() => t.close());
+
+  // -------------------------------------------------------------------
+  describe('migration (T1)', () => {
+    it('versão é numerada em sequência e não muda depois de criada', async () => {
+      const [tpl] = await t.db.query<{ id: string }>(
+        `insert into public.templates (name, draft_document) values ('Teste banco', '{}'::jsonb) returning id`
+      );
+      const insert = () =>
+        t.db.query<{ version_number: number; id: string }>(
+          `insert into public.template_versions (template_id, version_number, document, page_size, page_count)
+           values ($1, 99, '{}'::jsonb, 'A4_LANDSCAPE', 1) returning id, version_number`,
+          [tpl.id]
+        );
+      const [v1] = await insert();
+      const [v2] = await insert();
+      assert.deepEqual([v1.version_number, v2.version_number], [1, 2]);
+      await assert.rejects(t.db.query(`update public.template_versions set notes = 'x' where id = $1`, [v1.id]), /não pode ser alterada/);
+      await assert.rejects(t.db.query(`delete from public.template_versions where id = $1`, [v1.id]), /não pode ser alterada/);
+    });
+
+    it('versão atual precisa ser do próprio template', async () => {
+      const [a] = await t.db.query<{ id: string }>(`insert into public.templates (name, draft_document) values ('A', '{}') returning id`);
+      const [b] = await t.db.query<{ id: string }>(`insert into public.templates (name, draft_document) values ('B', '{}') returning id`);
+      const [va] = await t.db.query<{ id: string }>(
+        `insert into public.template_versions (template_id, version_number, document, page_size, page_count)
+         values ($1, 1, '{}', 'A4_LANDSCAPE', 1) returning id`,
+        [a.id]
+      );
+      await assert.rejects(t.db.query('update public.templates set current_version_id = $2 where id = $1', [b.id, va.id]), /deste template/);
+    });
+
+    it('certificado no lote exige a versão do template e o número de páginas', async () => {
+      const [batch] = await t.db.query<{ id: string }>(`insert into public.signing_batches default values returning id`);
+      await assert.rejects(
+        t.db.query(
+          `update public.certificates
+              set status = 'in_signing', signing_batch_id = $2, batch_page = 1, printed_name = 'x', printed_course = 'y',
+                  printed_hours = 8, printed_date = 'z', registration_number = 1, registration_year = 2026
+            where id = $1`,
+          [ids.certificateId, batch.id]
+        ),
+        /certificates_in_signing_complete/
+      );
+    });
+
+    it('as 10 fontes fixas cadastradas, com os arquivos no repositório; variação ausente fica nula', async () => {
+      const rows = await t.db.query<Record<string, string | null>>(
+        `select family, source, regular_path, bold_path, italic_path, bold_italic_path from public.fonts order by lower(family)`
+      );
+      assert.deepEqual(
+        rows.map((r) => r.family),
+        ['Cinzel', 'EB Garamond', 'Great Vibes', 'Lato', 'Merriweather', 'Montserrat', 'Open Sans', 'Playfair Display', 'Poppins', 'Raleway']
+      );
+      for (const row of rows) {
+        assert.equal(row.source, 'builtin');
+        for (const column of ['regular_path', 'bold_path', 'italic_path', 'bold_italic_path']) {
+          const file = row[column];
+          if (file) assert.ok(fs.existsSync(path.join(BUILTIN_FONT_DIR, path.basename(file))), `${row.family}: falta ${file}`);
+        }
+      }
+      const by = new Map(rows.map((r) => [r.family, r]));
+      assert.equal(by.get('Montserrat')!.bold_path, 'fonts/builtin/Montserrat-Bold.ttf');
+      assert.equal(by.get('Montserrat')!.italic_path, 'fonts/builtin/Montserrat-Italic.ttf');
+      assert.deepEqual([by.get('Cinzel')!.italic_path, by.get('Cinzel')!.bold_italic_path], [null, null]);
+      assert.deepEqual([by.get('Great Vibes')!.bold_path, by.get('Great Vibes')!.italic_path], [null, null]);
+    });
+  });
+
+  // -------------------------------------------------------------------
+  describe('carga do template padrão', () => {
+    it('envia fontes e fundo, publica a versão 1 e vincula os cursos sem template; rodar de novo não duplica', async () => {
+      const first = await seedTemplates(t.db, t.templateStore);
+      assert.deepEqual(first, { fontsUploaded: 35, templateCreated: true, coursesLinked: 1 });
+      assert.ok(t.templateStore.files.has('fonts/builtin/Montserrat-Regular.ttf'));
+      assert.deepEqual(await seedTemplates(t.db, t.templateStore), { fontsUploaded: 0, templateCreated: false, coursesLinked: 0 });
+
+      const course = await t.call(`/api/courses/${ids.courseId}`, { token: admin });
+      assert.equal(course.body.template.name, DEFAULT_TEMPLATE_NAME);
+      assert.equal(course.body.template.published, true);
+
+      const effective = await effectiveTemplate(t.db, ids.editionId);
+      assert.ok(effective);
+      assert.equal(effective.document.pages.length, 1);
+    });
+
+    it('prévia com um certificado real usa o template publicado do curso', async () => {
+      const list = await t.call('/api/templates', { token: admin });
+      const standard = list.body.items.find((x: { name: string }) => x.name === DEFAULT_TEMPLATE_NAME);
+      assert.equal(standard.currentVersion.number, 1);
+      assert.equal(standard.unpublishedChanges, false);
+
+      const res = await fetch(`${t.url}/api/templates/preview`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateId: standard.id, certificateId: ids.certificateId }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'application/pdf');
+      assert.deepEqual(JSON.parse(decodeURIComponent(res.headers.get('x-certificate-problems')!)), []);
+      const pdf = await PDFDocument.load(new Uint8Array(await res.arrayBuffer()));
+      assert.equal(pdf.getPageCount(), 1);
+    });
+  });
+
+  // -------------------------------------------------------------------
+  describe('rascunho, publicação e versões (T4)', () => {
+    let id: string;
+
+    it('cria com documento em branco e valida o documento ao salvar', async () => {
+      const created = await t.call('/api/templates', { method: 'POST', token: admin, json: { name: 'Certificado Parceiro' } });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      id = created.body.id;
+      assert.equal(created.body.draft.pages.length, 1);
+      assert.equal(created.body.draftRevision, 1);
+      assert.equal(created.body.currentVersion, null);
+
+      const bad = await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { revision: 1, document: { schemaVersion: 1, pages: [] } } });
+      assert.equal(bad.status, 422);
+      assert.equal(bad.body.code, 'invalid_document');
+    });
+
+    it('salvar sobre uma revisão antiga dá conflito, a menos que escolha sobrescrever', async () => {
+      const saved = await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { revision: 1, document: withName } });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      assert.equal(saved.body.draftRevision, 2);
+      assert.equal(saved.body.unpublishedChanges, true);
+
+      const stale = await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { revision: 1, document: withName } });
+      assert.equal(stale.status, 409);
+      assert.equal(stale.body.code, 'draft_conflict');
+
+      const forced = await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { force: true, document: withName } });
+      assert.equal(forced.body.draftRevision, 3);
+    });
+
+    it('publicar exige {nome}, variáveis existentes, sem ciclo, fontes com a variação usada', async () => {
+      const blocked = doc(
+        [{ variable: 'curso', style: { fontFamily: 'Cinzel', italic: true } }, { variable: 'a' }, { variable: 'sumida' }],
+        {
+          variables: [
+            { name: 'a', source: { kind: 'composition', template: '{b}' } },
+            { name: 'b', source: { kind: 'composition', template: '{a}' } },
+          ],
+        }
+      );
+      await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { force: true, document: blocked } });
+      const res = await t.call(`/api/templates/${id}/publish`, { method: 'POST', token: admin, json: {} });
+      assert.equal(res.status, 422);
+      assert.equal(res.body.code, 'publish_blocked');
+      const problems: string[] = res.body.problems;
+      assert.ok(problems.some((p) => p.includes('{nome}')));
+      assert.ok(problems.some((p) => p.includes('{sumida} não existe')));
+      assert.ok(problems.some((p) => p.includes('circular')));
+      assert.ok(problems.some((p) => p.includes('não tem a variação itálico')));
+    });
+
+    it('publica a versão 1 e avisa a caixa que estoura com nomes longos', async () => {
+      const tight = doc([{ variable: 'nome' }, { text: ' — ' }, { variable: 'curso' }], {}, { height: 20, width: 650 });
+      const current = await t.call(`/api/templates/${id}`, { token: admin });
+      await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { revision: current.body.draftRevision, document: tight } });
+
+      const check = await t.call(`/api/templates/${id}/check`, { method: 'POST', token: admin });
+      assert.deepEqual(check.body.errors, []);
+      assert.ok(check.body.warnings.some((w: string) => /Texto: com nome e curso longos, o texto não cabe/.test(w)));
+
+      const published = await t.call(`/api/templates/${id}/publish`, { method: 'POST', token: admin, json: { notes: 'primeira' } });
+      assert.equal(published.status, 201, JSON.stringify(published.body));
+      assert.equal(published.body.version.number, 1);
+      assert.equal(published.body.version.current, true);
+      assert.ok(published.body.warnings.length > 0);
+
+      const detail = await t.call(`/api/templates/${id}`, { token: admin });
+      assert.equal(detail.body.unpublishedChanges, false);
+    });
+
+    it('nova publicação = versão 2; restaurar a 1 copia para o rascunho sem publicar', async () => {
+      const current = await t.call(`/api/templates/${id}`, { token: admin });
+      await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { revision: current.body.draftRevision, document: withName } });
+      const v2 = await t.call(`/api/templates/${id}/publish`, { method: 'POST', token: admin, json: {} });
+      assert.equal(v2.body.version.number, 2);
+
+      const versions = await t.call(`/api/templates/${id}/versions`, { token: admin });
+      assert.deepEqual(versions.body.items.map((v: { number: number; current: boolean }) => [v.number, v.current]), [
+        [2, true],
+        [1, false],
+      ]);
+      const v1 = versions.body.items[1];
+      const restored = await t.call(`/api/templates/${id}/restore/${v1.id}`, { method: 'POST', token: admin });
+      assert.equal(restored.status, 200);
+      assert.equal(restored.body.currentVersion.number, 2);
+      assert.equal(restored.body.unpublishedChanges, true);
+      assert.equal(restored.body.draft.pages[0].elements[0].height, 20);
+    });
+
+    it('duplicar a partir de uma versão, já vinculando a outro curso', async () => {
+      const [other] = await t.db.query<{ id: string }>(
+        `insert into public.courses (name, name_key, default_hours) values ('Word', 'word', 4) returning id`
+      );
+      const versions = await t.call(`/api/templates/${id}/versions`, { token: admin });
+      const copy = await t.call(`/api/templates/${id}/duplicate`, {
+        method: 'POST',
+        token: admin,
+        json: { versionId: versions.body.items[0].id, courseId: other.id },
+      });
+      assert.equal(copy.status, 201, JSON.stringify(copy.body));
+      assert.equal(copy.body.name, 'Certificado Parceiro (cópia)');
+      assert.equal(copy.body.currentVersion, null);
+      assert.deepEqual(copy.body.courses, [{ id: other.id, name: 'Word' }]);
+    });
+
+    it('vincular ao curso e à edição; arquivado não pode ser escolhido nem editado', async () => {
+      const linked = await t.call(`/api/courses/${ids.courseId}/template`, { method: 'PUT', token: admin, json: { templateId: id } });
+      assert.deepEqual(linked.body, { templateId: id });
+      assert.equal((await effectiveTemplate(t.db, ids.editionId))!.templateId, id);
+
+      const list = await t.call('/api/templates', { token: admin });
+      const standard = list.body.items.find((x: { name: string }) => x.name === DEFAULT_TEMPLATE_NAME);
+      await t.call(`/api/editions/${ids.editionId}/template`, { method: 'PUT', token: admin, json: { templateId: standard.id } });
+      assert.equal((await effectiveTemplate(t.db, ids.editionId))!.templateId, standard.id);
+
+      const archived = await t.call(`/api/templates/${id}/archive`, { method: 'POST', token: admin });
+      assert.equal(archived.body.archived, true);
+      const edit = await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { name: 'Outro' } });
+      assert.equal(edit.status, 409);
+      const choose = await t.call(`/api/courses/${ids.courseId}/template`, { method: 'PUT', token: admin, json: { templateId: id } });
+      assert.equal(choose.status, 409);
+      assert.equal((await t.call('/api/templates?archived=1', { token: admin })).body.items.length, 1);
+      await t.call(`/api/templates/${id}/unarchive`, { method: 'POST', token: admin });
+
+      const actions = await t.db.query<{ action: string }>(
+        `select action from public.audit_log where entity_id = $1 and action like 'template.%' order by id`,
+        [id]
+      );
+      assert.deepEqual(
+        actions.map((a) => a.action),
+        ['template.create', 'template.publish', 'template.publish', 'template.restore', 'template.archive', 'template.unarchive']
+      );
+    });
+
+    it('prévia de um documento ainda não salvo, com dados de exemplo e problema no cabeçalho', async () => {
+      const res = await fetch(`${t.url}/api/templates/preview`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document: doc([{ variable: 'nome' }, { variable: 'aluno_uf' }]), values: { aluno_uf: '' } }),
+      });
+      assert.equal(res.status, 200);
+      const problems = JSON.parse(decodeURIComponent(res.headers.get('x-certificate-problems')!));
+      assert.deepEqual(problems, ['{aluno_uf} está vazia']);
+    });
+  });
+
+  // -------------------------------------------------------------------
+  describe('imagens e fontes', () => {
+    it('imagem: dimensões lidas, mesmo arquivo = mesmo asset, link assinado', async () => {
+      const send = () => t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: 'logo.png', bytes: PNG, type: 'image/png' } }) });
+      const first = await send();
+      assert.equal(first.status, 201, JSON.stringify(first.body));
+      assert.deepEqual([first.body.kind, first.body.width, first.body.height, first.body.lowResolution], ['image', 1, 1, true]);
+      const again = await send();
+      assert.equal(again.status, 200);
+      assert.equal(again.body.id, first.body.id);
+      const url = await t.call(`/api/template-assets/${first.body.id}/url`, { token: admin });
+      assert.match(url.body.url, /^memory:\/\/images\//);
+
+      const one = await t.call(`/api/template-assets/${first.body.id}`, { token: admin });
+      assert.deepEqual([one.body.id, one.body.width, one.body.storagePath], [first.body.id, 1, undefined]);
+      const file = await fetch(`${t.url}/api/template-assets/${first.body.id}/file`, { headers: { Authorization: `Bearer ${admin}` } });
+      assert.equal(file.headers.get('content-type'), 'image/png');
+      assert.deepEqual(new Uint8Array(await file.arrayBuffer()), PNG);
+      const none = await fetch(`${t.url}/api/template-assets/${first.body.id}/file`);
+      assert.equal(none.status, 401);
+    });
+
+    it('PDF guarda só a 1ª página; arquivo de outro tipo é recusado', async () => {
+      const source = await PDFDocument.create();
+      source.addPage([842, 595]);
+      source.addPage([595, 842]);
+      const res = await t.call('/api/template-assets', {
+        method: 'POST',
+        token: admin,
+        body: form({ file: { name: 'fundo.pdf', bytes: await source.save(), type: 'application/pdf' } }),
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.deepEqual([res.body.kind, res.body.width, res.body.height], ['pdf_background', 842, 595]);
+      const [row] = await t.db.query<{ storage_path: string }>('select storage_path from public.template_assets where id = $1', [res.body.id]);
+      assert.equal((await PDFDocument.load(t.templateStore.files.get(row.storage_path)!)).getPageCount(), 1);
+
+      const text = await t.call('/api/template-assets', {
+        method: 'POST',
+        token: admin,
+        body: form({ file: { name: 'nota.txt', bytes: new TextEncoder().encode('oi'), type: 'text/plain' } }),
+      });
+      assert.equal(text.status, 400);
+    });
+
+    it('fonte nova: regular obrigatória, arquivo precisa ser fonte de verdade, sem nome repetido', async () => {
+      const regular = new Uint8Array(fs.readFileSync(path.join(BUILTIN_FONT_DIR, 'Montserrat-Regular.ttf')));
+      const noRegular = await t.call('/api/fonts', { method: 'POST', token: admin, body: form({ family: 'Minha Fonte' }) });
+      assert.equal(noRegular.status, 422);
+
+      const fake = await t.call('/api/fonts', {
+        method: 'POST',
+        token: admin,
+        body: form({ family: 'Minha Fonte', regular: { name: 'x.ttf', bytes: PNG, type: 'font/ttf' } }),
+      });
+      assert.equal(fake.status, 400);
+      assert.match(fake.body.error, /\.ttf ou \.otf/);
+
+      const ok = await t.call('/api/fonts', {
+        method: 'POST',
+        token: admin,
+        body: form({ family: 'Minha Fonte', regular: { name: 'MinhaFonte.ttf', bytes: regular, type: 'font/ttf' } }),
+      });
+      assert.equal(ok.status, 201, JSON.stringify(ok.body));
+      assert.deepEqual(ok.body.variants, { regular: true, bold: false, italic: false, boldItalic: false });
+
+      const dup = await t.call('/api/fonts', {
+        method: 'POST',
+        token: admin,
+        body: form({ family: 'minha fonte', regular: { name: 'MinhaFonte.ttf', bytes: regular, type: 'font/ttf' } }),
+      });
+      assert.equal(dup.status, 409);
+
+      const off = await t.call(`/api/fonts/${ok.body.id}`, { method: 'PATCH', token: admin, json: { active: false } });
+      assert.equal(off.body.active, false);
+      const families = (await t.call('/api/fonts', { token: admin })).body.items.map((f: { family: string }) => f.family);
+      assert.equal(families.length, 10);
+      assert.ok(!families.includes('Minha Fonte'));
+      const items = (await t.call('/api/fonts', { token: admin })).body.items as { id: string; family: string; usedBy: number; variants: Record<string, boolean> }[];
+      const montserrat = items.find((f) => f.family === 'Montserrat')!;
+      assert.ok(montserrat.usedBy >= 2);
+      const files = await t.call(`/api/fonts/${montserrat.id}/files`, { token: admin });
+      assert.deepEqual(Object.keys(files.body).sort(), ['bold', 'boldItalic', 'italic', 'regular']);
+      assert.deepEqual(items.find((f) => f.family === 'Great Vibes')!.variants, { regular: true, bold: false, italic: false, boldItalic: false });
+
+      // the file itself: built-in from the repository copy, uploaded from the bucket
+      const bold = await fetch(`${t.url}/api/fonts/${montserrat.id}/files/bold`, { headers: { Authorization: `Bearer ${admin}` } });
+      assert.equal(bold.headers.get('content-type'), 'font/ttf');
+      assert.deepEqual(Buffer.from(await bold.arrayBuffer()), fs.readFileSync(path.join(BUILTIN_FONT_DIR, 'Montserrat-Bold.ttf')));
+      const mine = await fetch(`${t.url}/api/fonts/${ok.body.id}/files/regular`, { headers: { Authorization: `Bearer ${admin}` } });
+      assert.deepEqual(new Uint8Array(await mine.arrayBuffer()), regular);
+      assert.equal((await t.call(`/api/fonts/${ok.body.id}/files/bold`, { token: admin })).status, 404);
+      assert.equal((await t.call(`/api/fonts/${ok.body.id}/files/heavy`, { token: admin })).status, 404);
+    });
+  });
+});

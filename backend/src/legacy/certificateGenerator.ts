@@ -1,5 +1,8 @@
-// certificateGenerator.ts
-// Step 3 — PDF generation module.
+// legacy/certificateGenerator.ts
+// The generator used until M6, kept ONLY as the reference of the visual
+// regression test (templates/regression.test.ts): the default template
+// must print the same certificate. Nothing else imports it.
+//
 //
 // Loads the PDF template, embeds the fonts (Montserrat regular/bold) with
 // fontkit, builds the certificate paragraph from the text template in

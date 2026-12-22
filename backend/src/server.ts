@@ -17,6 +17,9 @@
 //
 // Persisted import (imports/routes.ts): /api/imports/analyze, /api/imports.
 //
+// Templates (templates/routes.ts): /api/templates, /api/template-assets,
+// /api/fonts, /api/courses/:id/template, /api/editions/:id/template.
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -28,13 +31,13 @@ import { parseSplitConfig } from '@certificados/page-planner';
 import { audit } from './audit';
 import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
 import { catalogRouter } from './catalog/routes';
-import { generateCertificate } from './legacy/certificateGenerator';
+import { generateCertificate } from './certificateGenerator';
 import config from './config';
 import { createPostgresDb, type Db } from './db';
 import { translateDbError } from './dbErrors';
 import { loadEnv, type Env } from './env';
 import { UserError } from './errors';
-import { supabaseFileStore } from './fileStore';
+import { supabaseFileStore, type FileStore } from './fileStore';
 import { createJobEngine, type JobEngine } from './jobs/engine';
 import { generateHandler, prepareGenerate } from './jobs/generateJob';
 import { mergeHandler, prepareMerge } from './jobs/mergeJob';
@@ -44,6 +47,7 @@ import { rateLimitPerUser } from './rateLimit';
 import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
 import { createServiceClient } from './supabase';
 import { importsRouter } from './imports/routes';
+import { templatesRouter } from './templates/routes';
 
 export const JOB_HANDLERS = [generateHandler, splitHandler, mergeHandler];
 
@@ -55,6 +59,8 @@ export interface AppDeps {
   chunkSizes: Env['chunkSizes'];
   rateLimitPerMinute: number;
   jobRetentionDays: number;
+  /** Bucket `template-assets`: images, PDF backgrounds and fonts of the templates. */
+  templateFiles: FileStore;
 }
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
@@ -263,6 +269,7 @@ export function createApp(deps: AppDeps): express.Express {
   // Registration: lists, courses, editions, students (catalog/routes.ts).
   app.use('/api', catalogRouter(deps.db));
   app.use('/api', importsRouter(deps.db, upload));
+  app.use('/api', templatesRouter(deps.db, deps.templateFiles, upload));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
@@ -327,6 +334,7 @@ async function main(): Promise<void> {
   );
   if (owners === 0) console.warn('AVISO: nenhum owner ativo em public.profiles — veja a fase 1 do plano do banco.');
 
+  const templateFiles = supabaseFileStore(supabase, 'template-assets');
   const jobs = createJobEngine({
     repository: dbJobRepository(db),
     store: supabaseFileStore(supabase, 'tool-outputs'),
@@ -341,6 +349,7 @@ async function main(): Promise<void> {
     chunkSizes: env.chunkSizes,
     rateLimitPerMinute: env.rateLimitPerMinute,
     jobRetentionDays: env.jobRetentionDays,
+    templateFiles,
   });
 
   // Abandoned/old jobs: at startup and daily.

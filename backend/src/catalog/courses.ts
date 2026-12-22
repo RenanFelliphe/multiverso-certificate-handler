@@ -42,6 +42,8 @@ export interface CourseView {
   description: string | null;
   link: string | null;
   tags: string[];
+  /** Template the course issues with (design templates §11); null = can't issue yet. */
+  template: { id: string; name: string; published: boolean } | null;
   /** Editions (not deleted) and how many of them are open. */
   editions: number;
   openEditions: number;
@@ -72,6 +74,9 @@ interface CourseRow {
   description: string | null;
   link: string | null;
   tags: string[];
+  template_id: string | null;
+  template_name: string | null;
+  template_published: boolean | null;
   editions: number;
   open_editions: number;
   certificates: number;
@@ -101,6 +106,7 @@ function view(row: CourseRow): CourseView {
     description: row.description,
     link: row.link,
     tags: row.tags ?? [],
+    template: row.template_id ? { id: row.template_id, name: row.template_name ?? '', published: Boolean(row.template_published) } : null,
     editions: row.editions,
     openEditions: row.open_editions,
     certificates: row.certificates,
@@ -117,6 +123,7 @@ const SELECT = `
          c.subject_area_id, a.name as area_name, a.active as area_active,
          c.level, c.default_modality, c.annual_goal, c.description, c.link,
          to_jsonb(c.tags) as tags,
+         c.template_id, t.name as template_name, (t.current_version_id is not null) as template_published,
          (select count(*)::int from public.editions e
            where e.course_id = c.id and e.deleted_at is null) as editions,
          (select count(*)::int from public.editions e
@@ -130,6 +137,7 @@ const SELECT = `
     left join public.course_sources s on s.id = c.source_id
     left join public.programs p       on p.id = c.program_id
     left join public.subject_areas a  on a.id = c.subject_area_id
+    left join public.templates t      on t.id = c.template_id
    where c.deleted_at is null`;
 
 export interface CourseFilters {

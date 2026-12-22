@@ -15,6 +15,8 @@ import { createTestDb, type TestDb } from './testDb';
 export interface TestApp {
   db: TestDb;
   store: ReturnType<typeof memoryFileStore>;
+  /** The template-assets bucket. */
+  templateStore: ReturnType<typeof memoryFileStore>;
   url: string;
   /** Registers a token for the user and returns it. */
   login(userId: string, claims?: Partial<Omit<VerifiedToken, 'userId'>>): string;
@@ -28,6 +30,7 @@ export async function startTestApp(
 ): Promise<TestApp> {
   const db = await createTestDb();
   const store = memoryFileStore();
+  const templateStore = memoryFileStore();
   const tokens = new Map<string, VerifiedToken>();
   const now = options.now ?? Date.now;
   const chunk = options.chunk ?? 2;
@@ -50,6 +53,7 @@ export async function startTestApp(
     chunkSizes: { generate: chunk, split: chunk, merge: chunk },
     rateLimitPerMinute: options.rateLimitPerMinute ?? 10_000,
     jobRetentionDays: 7,
+    templateFiles: templateStore,
   });
 
   const server: Server = await new Promise((resolve) => {
@@ -61,6 +65,7 @@ export async function startTestApp(
   return {
     db,
     store,
+    templateStore,
     url,
     login(userId, claims = {}) {
       counter += 1;

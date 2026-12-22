@@ -4,7 +4,7 @@
 // one PDF per student, in a folder per course. One student failing doesn't
 // stop the job — it's listed in `failures`.
 
-import { generateCertificate } from '../legacy/certificateGenerator';
+import { generateCertificate, generateCertificates } from '../certificateGenerator';
 import { UserError } from '../errors';
 import { parseStudentInput } from '../services';
 import type { Student } from '../types';
@@ -74,6 +74,20 @@ export const generateHandler: JobHandler<GenerateInput> = {
     const { students, fileNames, format } = job.input;
     const [start, end] = sliceOf(index, job.chunkSize, students.length);
     const summary: PartSummary = { successes: [], failures: [] };
+
+    // Merged: the part is drawn as ONE PDF (background and fonts embedded once).
+    if (format === 'merged') {
+      const slice = students.slice(start, end);
+      const batch = await generateCertificates(slice);
+      for (const i of batch.printed) {
+        summary.successes.push({ name: slice[i].name, course: slice[i].course, fileName: fileNames[start + i] });
+      }
+      for (const f of batch.failures) {
+        summary.failures.push({ name: slice[f.index].name, course: slice[f.index].course, reason: f.reason });
+      }
+      return { summary, file: batch.pdf ? { bytes: batch.pdf, contentType: PDF } : null };
+    }
+
     const generated: { name: string; bytes: Uint8Array }[] = [];
     for (let i = start; i < end; i++) {
       const student = students[i];
@@ -85,13 +99,7 @@ export const generateHandler: JobHandler<GenerateInput> = {
       }
     }
     if (generated.length === 0) return { file: null, summary };
-    return {
-      summary,
-      file:
-        format === 'merged'
-          ? { bytes: await joinPdfs(generated.map((g) => g.bytes)), contentType: PDF }
-          : { bytes: await zipOf(generated), contentType: ZIP },
-    };
+    return { summary, file: { bytes: await zipOf(generated), contentType: ZIP } };
   },
 
   async assemble(job, files) {

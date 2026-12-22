@@ -12,6 +12,7 @@
     "separate-signed": "tsc && node dist/separate.js --signed",
     "reset": "tsc && node dist/reset.js",
     "seed": "tsc && node dist/seed.js",
+    "seed:templates": "tsc && node dist/templates/seed.js",
     "start": "tsc && node dist/server.js",
     "dev": "tsc && node dist/server.js",
     "test": "tsc && node --test \"dist/**/*.test.js\""

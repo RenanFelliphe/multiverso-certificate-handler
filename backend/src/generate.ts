@@ -14,7 +14,7 @@ import path from 'path';
 import readline from 'readline';
 import config from './config';
 import { readStudents } from './csvReader';
-import { generateCertificate } from './legacy/certificateGenerator';
+import { generateCertificate } from './certificateGenerator';
 import { sanitizeFilename, ensureDir } from './utils';
 import { parseArgs, FlagSpec } from './cliArgs';
 import { mergeBytes } from './certificateWriter';
