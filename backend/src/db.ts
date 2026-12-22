@@ -37,8 +37,24 @@ export interface PostgresDb extends Db {
   close(): Promise<void>;
 }
 
+/**
+ * json/jsonb parameters. The repositories send JSON already as text
+ * (`$1::jsonb` with JSON.stringify(value)); the driver's default
+ * serializer stringifies again, so the database stored a JSON *string*
+ * ("{\"a\":1}") instead of the object — breaking `jsonb_typeof(...) =
+ * 'object'` checks and every `details ->> 'x'`. Text goes through as is
+ * (what Postgres, and PGlite in the tests, do with it); anything else is
+ * stringified.
+ */
+export function serializeJsonParam(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 export function createPostgresDb(databaseUrl: string): PostgresDb {
   const sql = postgres(databaseUrl, {
+    types: {
+      json: { to: 114, from: [114, 3802], serialize: serializeJsonParam, parse: (x: string) => JSON.parse(x) },
+    },
     // The Supabase pooler in transaction mode doesn't support prepared statements.
     prepare: false,
     max: 10,
