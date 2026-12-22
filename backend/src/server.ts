@@ -36,6 +36,10 @@
 // tools/routes.ts (/api/tool-runs, /api/tool-presets, /api/tools/recognize,
 // /api/exports/:kind).
 //
+// Analysis (M11, dashboards/routes.ts): /api/dashboards/{courses|students},
+// /api/home (pending items of the start screen) and
+// /api/editions/:id/report (edition report, PDF).
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -47,6 +51,7 @@ import { parseSplitConfig } from '@certificados/page-planner';
 import { audit } from './audit';
 import { dbProfileStore, requireAuth, supabaseTokenVerifier, type AuthOptions, type AuthUser } from './auth';
 import { catalogRouter } from './catalog/routes';
+import { dashboardsRouter } from './dashboards/routes';
 import { certificatesRouter } from './certificates/routes';
 import { generateCertificate } from './certificateGenerator';
 import config from './config';
@@ -101,6 +106,8 @@ export interface AppDeps {
   chunkSizes: Env['chunkSizes'];
   rateLimitPerMinute: number;
   jobRetentionDays: number;
+  /** Start screen: batches awaiting signature longer than this are flagged (default 7). */
+  staleBatchDays?: number;
   /** Bucket `template-assets`: images, PDF backgrounds and fonts of the templates. */
   templateFiles: FileStore;
   /** Bucket `certificates`: batch PDFs, signed returns and final certificates. */
@@ -350,6 +357,7 @@ export function createApp(deps: AppDeps): express.Express {
     })
   );
   app.use('/api', toolsRouter(deps.db, deps.toolFiles));
+  app.use('/api', dashboardsRouter(deps.db, { staleBatchDays: deps.staleBatchDays ?? 7 }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
@@ -432,6 +440,7 @@ async function main(): Promise<void> {
     chunkSizes: env.chunkSizes,
     rateLimitPerMinute: env.rateLimitPerMinute,
     jobRetentionDays: env.jobRetentionDays,
+    staleBatchDays: env.staleBatchDays,
     templateFiles,
     certificateFiles,
     toolFiles,

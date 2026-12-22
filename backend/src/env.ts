@@ -19,6 +19,8 @@ export interface Env {
   rateLimitPerMinute: number;
   /** Days a job's files are kept before the daily cleanup removes them. */
   jobRetentionDays: number;
+  /** Start screen: a batch awaiting signature longer than this is flagged (design §8). */
+  staleBatchDays: number;
 }
 
 const REQUIRED = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'DATABASE_URL'] as const;
@@ -56,5 +58,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     sessionMaxHours: positiveNumber(source, 'SESSION_MAX_HOURS', 12),
     rateLimitPerMinute: Math.floor(positiveNumber(source, 'RATE_LIMIT_PER_MINUTE', 300)),
     jobRetentionDays: positiveNumber(source, 'JOB_RETENTION_DAYS', 7),
+    staleBatchDays: positiveNumber(source, 'BATCH_STALE_DAYS', 7),
   };
 }
