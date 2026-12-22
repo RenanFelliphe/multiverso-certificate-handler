@@ -45,6 +45,18 @@ export interface SplitInput {
   partPlan: number[][];
   detections: Detection[];
   warnings: string[];
+  /** The configuration as sent (history: "repetir"). Absent in jobs created before M10. */
+  config?: SplitConfig;
+  sourceSize?: number;
+}
+
+export interface SplitOptions {
+  /**
+   * Who a page belongs to (naming "recognize"). Default: the paragraph of
+   * the current template (`recognizeNameCourse`); the API passes the
+   * database lookup (tools/recognizer.ts) in front of it.
+   */
+  recognize?: (pageText: string) => { name: string; course: string } | null;
 }
 
 /** Number of pages, without extracting the text (cheaper). */
@@ -78,8 +90,10 @@ export async function prepareSplit(
   bytes: Uint8Array,
   sourceFileName: string,
   config: SplitConfig,
-  chunkPages: number
+  chunkPages: number,
+  options: SplitOptions = {}
 ): Promise<PreparedJob<SplitInput>> {
+  const recognize = options.recognize ?? recognizeNameCourse;
   let decrypted: Buffer;
   try {
     decrypted = await decryptPdfBytes(bytes);
@@ -98,7 +112,7 @@ export async function prepareSplit(
 
   const named = nameFiles(plan, resolved.naming, {
     sourceFileName,
-    recognize: texts ? (file) => recognizeNameCourse(texts[file.contentPages[0] - 1]) : undefined,
+    recognize: texts ? (file) => recognize(texts[file.contentPages[0] - 1] ?? '') : undefined,
   });
 
   const single = plan.output === 'single';
@@ -133,6 +147,8 @@ export async function prepareSplit(
       partPlan,
       detections,
       warnings: [...plan.warnings, ...(single ? [] : named.warnings)],
+      config,
+      sourceSize: bytes.length,
     },
     totalItems: single ? plan.singlePages.length : files.length,
     chunkSize: chunkPages,
@@ -170,6 +186,22 @@ export const splitHandler: JobHandler<SplitInput> = {
         output === 'single'
           ? { bytes: await joinPdfs(parts), contentType: PDF, fileName: singleOutputName(sourceFileName) }
           : { bytes: await joinZips(parts), contentType: ZIP, fileName: `${baseNameOf(sourceFileName)}-separado.zip` },
+    };
+  },
+
+  history(job) {
+    const { sourceFileName, sourceSize, totalPages, output, files, warnings, detections, config } = job.input;
+    return {
+      tool: 'split',
+      settings: { config: config ?? null, sourceFileName },
+      inputs: [{ name: sourceFileName, size: sourceSize ?? null, pages: totalPages }],
+      summary: {
+        output,
+        files: output === 'single' ? 1 : files.length,
+        recognized: files.filter((f) => f.recognized).length,
+        warnings: warnings.slice(0, 50),
+        detections,
+      },
     };
   },
 };

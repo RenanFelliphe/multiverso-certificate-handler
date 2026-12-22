@@ -28,6 +28,14 @@
 // pending certificates, single PDF (job batch_generate), signed return
 // (job signed_return), cancel (owner).
 //
+// Tools with the database (M10): POST /api/jobs/generate with
+// `source: "database"` (certificates by filters or ids), merge `order`
+// entries `{ certificate: id }`, split names recognized in the database,
+// POST /api/jobs/bulk-download (ZIP of the signed ones of a course or
+// edition). History, presets, preview recognition and list exports in
+// tools/routes.ts (/api/tool-runs, /api/tool-presets, /api/tools/recognize,
+// /api/exports/:kind).
+//
 // Usage:
 //   pnpm dev:api   (needs backend/.env — see backend/.env.example)
 
@@ -48,10 +56,15 @@ import { loadEnv, type Env } from './env';
 import { UserError } from './errors';
 import { supabaseFileStore, type FileStore } from './fileStore';
 import { createJobEngine, type JobEngine } from './jobs/engine';
-import { generateHandler, prepareGenerate } from './jobs/generateJob';
+import { prepareGenerate, toolGenerateHandler } from './jobs/generateJob';
 import { mergeHandler, prepareMerge } from './jobs/mergeJob';
 import { dbJobRepository } from './jobs/repository';
 import { prepareSplit, splitHandler } from './jobs/splitJob';
+import { recognizeNameCourse } from './certificateReader';
+import { bulkDownloadHandler, prepareBulkDownload, prepareDbGenerate } from './tools/dbJobs';
+import { cleanupToolRuns, dbRunRecorder } from './tools/history';
+import { combinedRecognizer, dbRecognizer } from './tools/recognizer';
+import { toolsRouter } from './tools/routes';
 import { rateLimitPerUser } from './rateLimit';
 import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
 import { createServiceClient } from './supabase';
@@ -63,15 +76,18 @@ import { batchesRouter } from './batches/routes';
 import { signedReturnHandler } from './batches/signedJob';
 
 /**
- * Every kind of chunked job: the tools and the signing batch work
- * (database + buckets).
+ * Every kind of chunked job: the tools (generator and merge also read
+ * certificates of the database), the bulk download and the signing batch
+ * work (database + buckets).
  */
 export function jobHandlers(deps: { db: Db; certificateFiles: FileStore; templateFiles: FileStore }) {
   const resources = dbResources(deps.db, deps.templateFiles);
+  const certificates = { db: deps.db, certificateFiles: deps.certificateFiles, resources };
   return [
-    generateHandler,
+    toolGenerateHandler(certificates),
     splitHandler,
-    mergeHandler,
+    mergeHandler(certificates),
+    bulkDownloadHandler(certificates),
     batchGenerateHandler({ db: deps.db, certificateFiles: deps.certificateFiles, resources }),
     signedReturnHandler({ db: deps.db, certificateFiles: deps.certificateFiles }),
   ];
@@ -89,6 +105,8 @@ export interface AppDeps {
   templateFiles: FileStore;
   /** Bucket `certificates`: batch PDFs, signed returns and final certificates. */
   certificateFiles: FileStore;
+  /** Bucket `tool-outputs`: job files and the results kept in the history. */
+  toolFiles: FileStore;
 }
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
@@ -215,12 +233,26 @@ export function createApp(deps: AppDeps): express.Express {
   // Chunked jobs
   // -------------------------------------------------------------------
 
-  // Generator: { students, format: "merged" | "zip" }.
+  // Generator (design §4):
+  //   CSV       { students, format: "merged" | "zip", sourceFileName? }
+  //   database  { source: "database", certificateIds? | filters?, format, order?: "name" | "course" | "manual" }
   app.post(
     '/api/jobs/generate',
     wrap(async (req, res) => {
-      const prepared = prepareGenerate(req.body, deps.chunkSizes.generate);
+      const prepared =
+        req.body?.source === 'database'
+          ? await prepareDbGenerate(deps.db, req.body, deps.chunkSizes.generate)
+          : prepareGenerate(req.body, deps.chunkSizes.generate);
       res.status(201).json(await deps.jobs.create(userOf(req), 'tool_generate', prepared));
+    })
+  );
+
+  // Bulk download (C8): { course } or { edition } → ZIP of the signed certificates, folders Curso/Edição/.
+  app.post(
+    '/api/jobs/bulk-download',
+    wrap(async (req, res) => {
+      const prepared = await prepareBulkDownload(deps.db, req.body, deps.chunkSizes.bulk);
+      res.status(201).json(await deps.jobs.create(userOf(req), 'bulk_download', prepared));
     })
   );
 
@@ -232,26 +264,33 @@ export function createApp(deps: AppDeps): express.Express {
       if (!req.file) throw new UserError('envie o PDF no campo "file"');
       const parsed = parseSplitConfig(parseJsonField(req.body?.config, 'config'));
       if ('error' in parsed) throw new UserError(parsed.error);
-      const prepared = await prepareSplit(req.file.buffer, originalName(req.file), parsed.config, deps.chunkSizes.split);
+      // Names: students and courses of the database first (F7), then the template paragraph.
+      const recognize =
+        parsed.config.naming.kind === 'recognize' ? combinedRecognizer(await dbRecognizer(deps.db), recognizeNameCourse) : undefined;
+      const prepared = await prepareSplit(req.file.buffer, originalName(req.file), parsed.config, deps.chunkSizes.split, {
+        recognize,
+      });
       res.status(201).json(await deps.jobs.create(userOf(req), 'tool_split', prepared));
     })
   );
 
-  // Merge tool (design §6): multipart `files`, `order` (indices, repeats
-  // allowed) and `fileName`.
+  // Merge tool (design §6): multipart `files`, `order` (indices of the
+  // files, repeats allowed, and/or `{ certificate: id }` of the database)
+  // and `fileName`.
   app.post(
     '/api/jobs/merge',
     upload.array('files'),
     wrap(async (req, res) => {
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-      if (files.length === 0) throw new UserError('envie pelo menos um PDF no campo "files"');
       const order = req.body?.order === undefined ? undefined : parseJsonField(req.body.order, 'order');
-      if (order !== undefined && !Array.isArray(order)) throw new UserError('"order" precisa ser uma lista de índices');
+      if (order !== undefined && !Array.isArray(order)) throw new UserError('"order" precisa ser uma lista');
+      if (files.length === 0 && order === undefined) throw new UserError('envie pelo menos um PDF no campo "files"');
       const prepared = await prepareMerge(
         files.map((f) => ({ name: originalName(f), bytes: f.buffer })),
-        order as number[] | undefined,
+        order as unknown[] | undefined,
         req.body?.fileName,
-        deps.chunkSizes.merge
+        deps.chunkSizes.merge,
+        deps.db
       );
       res.status(201).json(await deps.jobs.create(userOf(req), 'tool_merge', prepared));
     })
@@ -310,6 +349,7 @@ export function createApp(deps: AppDeps): express.Express {
       upload,
     })
   );
+  app.use('/api', toolsRouter(deps.db, deps.toolFiles));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'rota não encontrada' });
@@ -376,10 +416,12 @@ async function main(): Promise<void> {
 
   const templateFiles = supabaseFileStore(supabase, 'template-assets');
   const certificateFiles = supabaseFileStore(supabase, 'certificates');
+  const toolFiles = supabaseFileStore(supabase, 'tool-outputs');
   const jobs = createJobEngine({
     repository: dbJobRepository(db),
-    store: supabaseFileStore(supabase, 'tool-outputs'),
+    store: toolFiles,
     handlers: jobHandlers({ db, certificateFiles, templateFiles }),
+    recorder: dbRunRecorder(db, env.jobRetentionDays),
   });
 
   const app = createApp({
@@ -392,16 +434,26 @@ async function main(): Promise<void> {
     jobRetentionDays: env.jobRetentionDays,
     templateFiles,
     certificateFiles,
+    toolFiles,
   });
 
-  // Abandoned/old jobs: at startup and daily.
-  const cleanup = () =>
-    jobs
-      .cleanup(env.jobRetentionDays)
-      .then(({ cleaned, errors }) => {
-        if (cleaned || errors) console.log(`limpeza de trabalhos: ${cleaned} limpo(s), ${errors} erro(s)`);
-      })
-      .catch((err) => console.error(`limpeza de trabalhos falhou: ${(err as Error).message}`));
+  // Abandoned/old jobs and expired history files: at startup and daily
+  // (both idempotent; a failure is logged and retried the next day).
+  const cleanup = async () => {
+    try {
+      const { cleaned, errors } = await jobs.cleanup(env.jobRetentionDays);
+      if (cleaned || errors) console.log(`limpeza de trabalhos: ${cleaned} limpo(s), ${errors} erro(s)`);
+    } catch (err) {
+      console.error(`limpeza de trabalhos falhou: ${(err as Error).message}`);
+    }
+    try {
+      const { cleaned, errors } = await cleanupToolRuns(db, toolFiles);
+      if (cleaned || errors) console.log(`limpeza do histórico: ${cleaned} arquivo(s) expirado(s), ${errors} erro(s)`);
+      if (errors) console.error('ALERTA: arquivos do histórico não foram apagados no prazo; veja os erros acima');
+    } catch (err) {
+      console.error(`limpeza do histórico falhou: ${(err as Error).message}`);
+    }
+  };
   void cleanup();
   setInterval(cleanup, 24 * 3_600_000).unref();
 

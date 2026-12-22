@@ -12,7 +12,7 @@ export interface Env {
   databaseUrl: string;
   maxUploadMb: number;
   /** Items per part of a chunked job (docs/arquitetura/design.md §1). */
-  chunkSizes: { generate: number; split: number; merge: number };
+  chunkSizes: { generate: number; split: number; merge: number; bulk: number };
   /** A session older than this (since the login) is refused (§3). */
   sessionMaxHours: number;
   /** Requests per user per minute. */
@@ -51,6 +51,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       generate: Math.floor(positiveNumber(source, 'JOB_CHUNK_GENERATE', 25)),
       split: Math.floor(positiveNumber(source, 'JOB_CHUNK_SPLIT', 50)),
       merge: Math.floor(positiveNumber(source, 'JOB_CHUNK_MERGE', 10)),
+      bulk: Math.floor(positiveNumber(source, 'JOB_CHUNK_BULK', 50)),
     },
     sessionMaxHours: positiveNumber(source, 'SESSION_MAX_HOURS', 12),
     rateLimitPerMinute: Math.floor(positiveNumber(source, 'RATE_LIMIT_PER_MINUTE', 300)),

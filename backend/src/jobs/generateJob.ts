@@ -3,23 +3,37 @@
 // Output: one merged PDF (to upload to the signature portal) or a ZIP with
 // one PDF per student, in a folder per course. One student failing doesn't
 // stop the job — it's listed in `failures`.
+//
+// Two sources (docs/ferramentas-pdf/design.md §4):
+//   - a standalone CSV (students sent in the body, nothing written to the
+//     database) — the default, below;
+//   - certificates of the database (`source: "database"`, tools/dbJobs.ts).
+// Neither is an official document: individual files get `-sem-assinatura`
+// (design §4.1); only the signed PDFs of the database keep the plain name.
 
 import { generateCertificate, generateCertificates } from '../certificateGenerator';
 import { UserError } from '../errors';
 import { parseStudentInput } from '../services';
 import type { Student } from '../types';
 import { sanitizeFilename } from '../utils';
+import { UNSIGNED_SUFFIX, type CertificatePdfDeps } from '../tools/certificatePdfs';
+import { dbGenerator, type DbGenerateInput } from '../tools/dbJobs';
 import type { JobHandler, PreparedJob } from './engine';
 import { PDF, ZIP, joinPdfs, joinZips, partFiles, sliceOf, zipOf } from './outputs';
 
 export type GenerateFormat = 'merged' | 'zip';
 
 export interface GenerateInput {
+  source?: 'csv';
   format: GenerateFormat;
   students: Student[];
   /** Path inside the ZIP of each student (decided up front, unique). */
   fileNames: string[];
+  /** Name of the CSV the students came from (history only). */
+  sourceFileName?: string | null;
 }
+
+export type ToolGenerateInput = GenerateInput | DbGenerateInput;
 
 interface Success {
   name: string;
@@ -45,7 +59,7 @@ function uniqueName(base: string, ext: string, taken: Set<string>): string {
 }
 
 export function prepareGenerate(body: unknown, chunkSize: number): PreparedJob<GenerateInput> {
-  const { students, format } = (body ?? {}) as { students?: unknown; format?: unknown };
+  const { students, format, sourceFileName } = (body ?? {}) as { students?: unknown; format?: unknown; sourceFileName?: unknown };
   if (!Array.isArray(students) || students.length === 0) throw new UserError('nenhum aluno selecionado');
   if (format !== 'merged' && format !== 'zip') throw new UserError('formato inválido (use "merged" ou "zip")');
   let parsed: Student[];
@@ -57,10 +71,15 @@ export function prepareGenerate(body: unknown, chunkSize: number): PreparedJob<G
   const taken = new Set<string>();
   const fileNames = parsed.map((student) => {
     const course = sanitizeFilename(student.course);
-    return uniqueName(`${course}/${sanitizeFilename(student.name)}-${course}`, '.pdf', taken);
+    return uniqueName(`${course}/${sanitizeFilename(student.name)}-${course}${UNSIGNED_SUFFIX}`, '.pdf', taken);
   });
   return {
-    input: { format, students: parsed, fileNames },
+    input: {
+      format,
+      students: parsed,
+      fileNames,
+      sourceFileName: typeof sourceFileName === 'string' && sourceFileName.trim() ? sourceFileName.trim().slice(0, 200) : null,
+    },
     totalItems: parsed.length,
     chunkSize,
     partsTotal: Math.ceil(parsed.length / chunkSize),
@@ -118,3 +137,50 @@ export const generateHandler: JobHandler<GenerateInput> = {
     };
   },
 };
+
+function generateHistory(job: { input: ToolGenerateInput }, result: { summary: Record<string, unknown> } | null) {
+  const summary = (result?.summary ?? {}) as { successes?: { signed?: boolean }[]; failures?: unknown[] };
+  const counts = {
+    generated: summary.successes?.length ?? 0,
+    failures: (summary.failures ?? []).slice(0, 200),
+    failureCount: summary.failures?.length ?? 0,
+  };
+  if (job.input.source === 'database') {
+    const { format, order, items, selection } = job.input;
+    return {
+      tool: 'generate' as const,
+      settings: { source: 'database', format, order, ...selection },
+      inputs: [{ name: 'Certificados do banco', certificates: items.length }],
+      summary: { ...counts, signed: summary.successes?.filter((s) => s.signed).length ?? 0 },
+    };
+  }
+  const { format, students, sourceFileName } = job.input;
+  return {
+    tool: 'generate' as const,
+    settings: { source: 'csv', format },
+    inputs: [{ name: sourceFileName ?? 'Planilha (CSV)', students: students.length }],
+    summary: counts,
+  };
+}
+
+/**
+ * The generator with both sources: the standalone CSV and, with the
+ * database deps, the certificates of the database.
+ */
+export function toolGenerateHandler(deps: CertificatePdfDeps): JobHandler<ToolGenerateInput> {
+  const db = dbGenerator(deps);
+  return {
+    kind: 'tool_generate',
+    processPart(job, index, files) {
+      return job.input.source === 'database'
+        ? db.processPart(job as Parameters<typeof db.processPart>[0], index)
+        : generateHandler.processPart(job as Parameters<typeof generateHandler.processPart>[0], index, files);
+    },
+    assemble(job, files) {
+      return job.input.source === 'database'
+        ? db.assemble(job as Parameters<typeof db.assemble>[0], files)
+        : generateHandler.assemble(job as Parameters<typeof generateHandler.assemble>[0], files);
+    },
+    history: generateHistory,
+  };
+}

@@ -10,6 +10,7 @@ import { memoryFileStore } from '../fileStore';
 import { createJobEngine, type JobHandler } from '../jobs/engine';
 import { dbJobRepository } from '../jobs/repository';
 import { createApp, jobHandlers } from '../server';
+import { dbRunRecorder } from '../tools/history';
 import { createTestDb, type TestDb } from './testDb';
 
 export interface TestApp {
@@ -50,14 +51,16 @@ export async function startTestApp(
       repository: dbJobRepository(db),
       store,
       handlers: options.handlers ?? jobHandlers({ db, certificateFiles: certificateStore, templateFiles: templateStore }),
+      recorder: dbRunRecorder(db, 7, now),
       now,
     }),
     maxUploadMb: 50,
-    chunkSizes: { generate: chunk, split: chunk, merge: chunk },
+    chunkSizes: { generate: chunk, split: chunk, merge: chunk, bulk: chunk },
     rateLimitPerMinute: options.rateLimitPerMinute ?? 10_000,
     jobRetentionDays: 7,
     templateFiles: templateStore,
     certificateFiles: certificateStore,
+    toolFiles: store,
   });
 
   const server: Server = await new Promise((resolve) => {

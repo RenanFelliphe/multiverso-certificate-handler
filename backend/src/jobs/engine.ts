@@ -64,6 +64,28 @@ export interface JobHandler<I = unknown> {
    * files — cancel the batch, remove the certificates already uploaded…
    */
   onAbort?(job: JobRecord<I>, reason: 'failed' | 'canceled'): Promise<void>;
+  /**
+   * What the tool history (tool_runs, docs/ferramentas-pdf/design.md §7)
+   * keeps of a finished job: the settings to repeat it, metadata of the
+   * inputs (never the files) and a short summary. `result` is null when the
+   * job failed for good. Kinds without it (signing batch work) aren't in
+   * the history.
+   */
+  history?(job: JobRecord<I>, result: JobResult | null): RunDescription;
+}
+
+export type ToolKind = 'generate' | 'split' | 'merge' | 'bulk_download';
+
+export interface RunDescription {
+  tool: ToolKind;
+  settings: Record<string, unknown>;
+  inputs: Record<string, unknown>[];
+  summary: Record<string, unknown>;
+}
+
+/** Writes the history entry of a job (tools/history.ts). */
+export interface RunRecorder {
+  record(job: JobRecord, run: RunDescription, outcome: { result: JobResult | null; error: string | null }): Promise<void>;
 }
 
 /** What a kind-specific `prepare…` function produces from the request. */
@@ -81,6 +103,8 @@ export interface JobEngineOptions {
   repository: JobRepository;
   store: FileStore;
   handlers: JobHandler<never>[];
+  /** Tool history; without it nothing is recorded (tests of the engine alone). */
+  recorder?: RunRecorder;
   now?: () => number;
 }
 
@@ -133,7 +157,19 @@ export function createJobEngine(options: JobEngineOptions) {
     return updated;
   }
 
+  /** History entry of a finished (or failed) job — best effort: errors are only logged. */
+  async function record(job: JobRecord, result: JobResult | null): Promise<void> {
+    const handler = handlers.get(job.kind);
+    if (!options.recorder || !handler?.history) return;
+    try {
+      await options.recorder.record(job, handler.history(job, result), { result, error: result ? null : job.error });
+    } catch (err) {
+      console.error(`histórico do trabalho ${job.id} não foi gravado: ${errorMessage(err)}`);
+    }
+  }
+
   async function abort(job: JobRecord, reason: 'failed' | 'canceled'): Promise<void> {
+    if (reason === 'failed') await record(job, null);
     const handler = handlers.get(job.kind);
     if (!handler?.onAbort) return;
     try {
@@ -362,6 +398,7 @@ export function createJobEngine(options: JobEngineOptions) {
       }));
       // Parts and inputs are no longer needed.
       await removeJobFiles(id, result.file ? [result.file.path] : []);
+      await record(done.job, result);
       return view(done.job);
     },
 

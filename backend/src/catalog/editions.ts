@@ -90,6 +90,15 @@ export async function listEditions(db: Db, courseId: string): Promise<EditionVie
   return rows.map(view);
 }
 
+/** Every edition (of one course, when given): course name, then most recent first. Exports (C8). */
+export async function listAllEditions(db: Db, courseId?: string | null): Promise<EditionView[]> {
+  const rows = await db.query<EditionRow>(
+    `${SELECT}${courseId ? ' and e.course_id = $1' : ''} order by c.name_key, e.starts_on desc, e.name`,
+    courseId ? [courseId] : []
+  );
+  return rows.map(view);
+}
+
 export async function getEdition(db: Db, id: string): Promise<EditionView> {
   const [row] = await db.query<EditionRow>(`${SELECT} and e.id = $1`, [id]);
   if (!row) throw new UserError('edição não encontrada', 404, 'not_found');
