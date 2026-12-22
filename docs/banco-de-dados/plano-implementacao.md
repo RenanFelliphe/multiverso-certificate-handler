@@ -303,7 +303,14 @@ filtros. ✅
 
 ## Fase 10 — Deploy ⬜
 
-- [ ] API em container (Docker com `qpdf`) — Render, Railway ou Fly.
+- [x] Imagem da API: `Dockerfile` na raiz (Node 24 + `qpdf`, só dependências
+      de produção, usuário sem privilégios, healthcheck em `/api/health`).
+      Construir da raiz: `docker build -t certificados-api .`. Fora da imagem
+      (`.dockerignore`): `.env`, `backend/data`, `backend/output`, frontend e
+      docs. Cargas iniciais no container: `node dist/seed.js` e
+      `node dist/templates/seed.js`.
+- [ ] Hospedar a API (Render, Railway ou Fly), **uma instância só**: o limite
+      de requisições e a limpeza diária ficam na memória do processo.
 - [ ] Front na Vercel com `API_URL` definida no build.
 - [ ] Variáveis de ambiente nos dois serviços; segredos só na API.
 - [x] Remover o armazenamento temporário de downloads em memória (M3: as

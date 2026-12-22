@@ -1,0 +1,15 @@
+# Nada de segredos, dados de alunos ou saídas locais na imagem.
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+backend/data
+backend/output
+frontend/*
+!frontend/package.json
+docs
+prisma
+.git
+.claude
