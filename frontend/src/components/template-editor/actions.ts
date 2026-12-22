@@ -1,0 +1,248 @@
+// Editor actions shared by the toolbar, the layers panel and the keyboard
+// shortcuts (design §8, §15; T5–T8). Each one is a single undo step.
+
+import {
+  LIMITS,
+  alignElements,
+  cloneWithNewIds,
+  distributeElements,
+  duplicateElements,
+  groupElements,
+  locate,
+  moveElements,
+  pageDimensions,
+  removeElements,
+  reorderElements,
+  syncTableBox,
+  ungroupElement,
+  updateElements,
+  type AlignMode,
+  type CustomVariable,
+  type Element,
+  type Page,
+  type ReorderMode,
+  type TableElement,
+  type TemplateDocument,
+} from "@certificados/template-engine";
+import type { AssetView } from "@/lib/templates";
+import { newId, type EditorStore } from "./store";
+
+export const DEFAULT_STYLE = { fontFamily: "Montserrat", fontSize: 18, color: "#333333", bold: false, italic: false, underline: false, strike: false };
+const PARAGRAPH = { align: "left" as const, indentFirstLine: 0, indentLeft: 0, lineHeight: 1.2, spaceAfter: 0 };
+
+const common = (name: string, x: number, y: number, width: number, height: number) => ({
+  id: newId(),
+  name,
+  x,
+  y,
+  width,
+  height,
+  rotation: 0,
+  opacity: 1,
+  hidden: false,
+  locked: false,
+});
+
+function countElements(elements: Element[]): number {
+  return elements.reduce((n, el) => n + 1 + (el.type === "group" ? countElements(el.children) : 0), 0);
+}
+
+/** Adds an element at the center of the page, in front, and selects it. */
+export function addElement(store: EditorStore, make: (center: { x: number; y: number }) => Element) {
+  const { doc } = store.getState();
+  const page = store.page;
+  if (countElements(page.elements) >= LIMITS.elementsPerPage) {
+    store.notify(`Esta página já tem ${LIMITS.elementsPerPage} elementos (o limite).`);
+    return;
+  }
+  const { width, height } = pageDimensions(doc);
+  const el = make({ x: width / 2, y: height / 2 });
+  store.commitPage((p) => ({ ...p, elements: [...p.elements, el] }), { selection: [el.id] });
+  return el;
+}
+
+export const makeText = (c: { x: number; y: number }): Element => ({
+  ...common("Texto", c.x - 150, c.y - 20, 300, 40),
+  type: "text",
+  style: { ...DEFAULT_STYLE },
+  verticalAlign: "top",
+  overflow: { mode: "shrink", minFontSize: 6 },
+  paragraphs: [{ ...PARAGRAPH, align: "center", runs: [{ text: "Texto" }] }],
+});
+
+export const makeLine = (c: { x: number; y: number }): Element => ({
+  ...common("Linha", c.x - 100, c.y, 200, 0),
+  type: "line",
+  from: { x: 0, y: 0 },
+  to: { x: 200, y: 0 },
+  stroke: { color: "#333333", opacity: 1, width: 1, style: "solid" },
+});
+
+export const makeEllipse = (circle: boolean) => (c: { x: number; y: number }): Element => ({
+  ...common(circle ? "Círculo" : "Elipse", c.x - (circle ? 50 : 80), c.y - 50, circle ? 100 : 160, 100),
+  type: "ellipse",
+  fill: { color: "#ade1da", opacity: 1 },
+  stroke: null,
+});
+
+export const makePolygon = (sides: number) => (c: { x: number; y: number }): Element => ({
+  ...common(sides === 3 ? "Triângulo" : `Polígono (${sides} lados)`, c.x - 50, c.y - 50, 100, 100),
+  type: "polygon",
+  sides,
+  fill: { color: "#c4de8b", opacity: 1 },
+  stroke: null,
+});
+
+export const makeTable = (rows: number, cols: number) => (c: { x: number; y: number }): Element => {
+  const colWidth = Math.max(30, Math.min(120, 480 / cols));
+  const table: TableElement = {
+    ...common("Tabela", 0, 0, 0, 0),
+    type: "table",
+    columns: Array.from({ length: cols }, () => colWidth),
+    rows: Array.from({ length: rows }, () => 22),
+    cells: [],
+    padding: 4,
+    border: { color: "#79797b", opacity: 1, width: 0.75, style: "solid" },
+    style: { ...DEFAULT_STYLE, fontSize: 10 },
+  };
+  const sized = syncTableBox(table);
+  return { ...sized, x: c.x - sized.width / 2, y: c.y - sized.height / 2 };
+};
+
+/** Image with its natural proportion, up to 200 pt. */
+export const makeImage = (asset: AssetView) => (c: { x: number; y: number }): Element => {
+  const ratio = asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 1;
+  const width = ratio >= 1 ? 200 : 200 * ratio;
+  const height = ratio >= 1 ? 200 / ratio : 200;
+  return { ...common(asset.originalName?.replace(/\.[^.]+$/, "") || "Imagem", c.x - width / 2, c.y - height / 2, width, height), type: "image", assetId: asset.id, fit: "contain", keepAspect: true };
+};
+
+// ---------------------------------------------------------------------
+
+export function deleteSelection(store: EditorStore) {
+  const { selection } = store.getState();
+  if (selection.length === 0) return;
+  const locked = selection.filter((id) => locate(store.page.elements, id)?.element.locked);
+  const ids = selection.filter((id) => !locked.includes(id));
+  if (locked.length) store.notify(`${locked.length} item(ns) bloqueado(s) não foram apagados`);
+  if (ids.length) store.commitPage((p) => removeElements(p, ids), { selection: [] });
+}
+
+export function duplicateSelection(store: EditorStore) {
+  const { selection } = store.getState();
+  if (selection.length === 0) return;
+  const result = duplicateElements(store.page, selection, () => newId());
+  store.commitPage(() => result.page, { selection: result.newIds });
+}
+
+export function groupSelection(store: EditorStore) {
+  const { selection } = store.getState();
+  if (selection.length < 2) return;
+  const id = newId("grupo");
+  const page = groupElements(store.page, selection, id);
+  if (!page) {
+    store.notify("Só dá para agrupar itens do mesmo nível (todos na página ou todos no mesmo grupo).");
+    return;
+  }
+  store.commitPage(() => page, { selection: [id] });
+}
+
+export function ungroupSelection(store: EditorStore) {
+  const { selection } = store.getState();
+  let page = store.page;
+  const next: string[] = [];
+  for (const id of selection) {
+    const result = ungroupElement(page, id);
+    if (result) {
+      page = result.page;
+      next.push(...result.childIds);
+    } else {
+      next.push(id);
+    }
+  }
+  if (page !== store.page) store.commitPage(() => page, { selection: next });
+}
+
+export function alignSelection(store: EditorStore, mode: AlignMode) {
+  const { selection, doc } = store.getState();
+  if (selection.length === 0) return;
+  const result = alignElements(doc, store.page, selection, mode);
+  store.commitPage(() => result.page);
+  if (result.ignored) store.notify(`${result.ignored} item(ns) bloqueado(s) não se moveram`);
+}
+
+export function distributeSelection(store: EditorStore, axis: "horizontal" | "vertical") {
+  const { selection } = store.getState();
+  if (selection.length < 3) {
+    store.notify("Distribuir precisa de 3 ou mais itens selecionados.");
+    return;
+  }
+  const result = distributeElements(store.page, selection, axis);
+  store.commitPage(() => result.page);
+  if (result.ignored) store.notify(`${result.ignored} item(ns) bloqueado(s) ficaram de fora`);
+}
+
+export function reorderSelection(store: EditorStore, mode: ReorderMode) {
+  const { selection } = store.getState();
+  if (selection.length) store.commitPage((p) => reorderElements(p, selection, mode));
+}
+
+export function nudgeSelection(store: EditorStore, dx: number, dy: number) {
+  const { selection } = store.getState();
+  if (!selection.length) return;
+  const result = moveElements(store.page, selection, dx, dy);
+  store.commitPage(() => result.page, { coalesce: `nudge:${selection.join(",")}` });
+  if (result.ignored) store.notify(`${result.ignored} item(ns) bloqueado(s) não se moveram`);
+}
+
+export function toggleFlag(store: EditorStore, id: string, flag: "hidden" | "locked") {
+  store.commitPage((p) => updateElements(p, [id], (el) => ({ ...el, [flag]: !el[flag] })));
+}
+
+// ---------------------------------------------------------------------
+// Clipboard (also between templates and tabs): the elements plus the
+// custom variables their texts use, as JSON with a marker.
+// ---------------------------------------------------------------------
+
+const MARKER = "multiverso-template-elements";
+
+interface ClipboardPayload {
+  kind: typeof MARKER;
+  elements: Element[];
+  variables: CustomVariable[];
+}
+
+export function copyPayload(store: EditorStore): string | null {
+  const { selection, doc } = store.getState();
+  const elements = selection.map((id) => locate(store.page.elements, id)?.element).filter((el): el is Element => Boolean(el));
+  if (!elements.length) return null;
+  const json = JSON.stringify(elements);
+  const variables = doc.variables.filter((v) => json.includes(`"variable":"${v.name}"`));
+  return JSON.stringify({ kind: MARKER, elements, variables } satisfies ClipboardPayload);
+}
+
+export function pastePayload(store: EditorStore, text: string): boolean {
+  let payload: ClipboardPayload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (payload?.kind !== MARKER || !Array.isArray(payload.elements)) return false;
+  const { doc } = store.getState();
+  const known = new Set(doc.variables.map((v) => v.name));
+  const missing = (payload.variables ?? []).filter((v) => !known.has(v.name));
+  const copies = payload.elements.map((el) => {
+    const copy = cloneWithNewIds(el, () => newId());
+    return { ...copy, x: copy.x + 10, y: copy.y + 10 } as Element;
+  });
+  const pageIndex = store.getState().pageIndex;
+  const next: TemplateDocument = {
+    ...doc,
+    variables: [...doc.variables, ...missing],
+    pages: doc.pages.map((p: Page, i) => (i === pageIndex ? { ...p, elements: [...p.elements, ...copies] } : p)),
+  };
+  store.commit(next, { selection: copies.map((c) => c.id) });
+  if (missing.length) store.notify(`Variáveis trazidas junto: ${missing.map((v) => `{${v.name}}`).join(", ")}`);
+  return true;
+}

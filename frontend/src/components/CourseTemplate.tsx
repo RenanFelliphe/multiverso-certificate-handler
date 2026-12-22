@@ -1,13 +1,16 @@
 "use client";
 
-// Template the course issues with (docs/templates/design.md §11): choose
-// one and see who else shares it (changing a shared template changes
-// every course that uses it). Without a published template the course
-// can't import nor issue certificates.
+// Template the course issues with (docs/templates/design.md §11, T9):
+// choose one, open it in the editor, see who else shares it (changing a
+// shared template changes every course that uses it) or make an
+// independent copy just for this course. Without a published template the
+// course can't import nor issue certificates.
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { Course } from "@/lib/catalog";
 import { listTemplates, setCourseTemplate, type TemplateSummary } from "@/lib/templates";
+import { DuplicateDialog } from "./template-editor/dialogs";
 import { Alert, Button, Card, Pill, fieldClass } from "./ui";
 
 export function CourseTemplate({ course, onChanged }: { course: Course; onChanged: () => void }) {
@@ -18,6 +21,7 @@ export function CourseTemplate({ course, onChanged }: { course: Course; onChange
   const choice = picked ?? current;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [duplicating, setDuplicating] = useState(false);
 
   useEffect(() => {
     listTemplates().then(setTemplates, (err: Error) => setError(err.message));
@@ -70,13 +74,23 @@ export function CourseTemplate({ course, onChanged }: { course: Course; onChange
           <Button variant="secondary" onClick={() => void save()} loading={busy} disabled={choice === current}>
             Salvar
           </Button>
+          {course.template && choice === current && (
+            <Link href={`/templates/${course.template.id}`} className="rounded-xl px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+              Editar template
+            </Link>
+          )}
+          {linked && choice === current && (
+            <Button variant="ghost" onClick={() => setDuplicating(true)}>
+              Duplicar para este curso
+            </Button>
+          )}
         </div>
       </div>
       {choice === current && others.length > 0 && (
         <div className="mt-3">
           <Alert kind="info">
             Este template é compartilhado com {others.length} outro(s) curso(s): {others.map((c) => c.name).join(", ")}. Ao publicar uma
-            mudança, ela vale para todos.
+            mudança, ela vale para todos. Para mudar só este curso, use “Duplicar para este curso”.
           </Alert>
         </div>
       )}
@@ -89,6 +103,9 @@ export function CourseTemplate({ course, onChanged }: { course: Course; onChange
         <div className="mt-3">
           <Alert kind="error">{error}</Alert>
         </div>
+      )}
+      {duplicating && linked && (
+        <DuplicateDialog template={{ ...linked, name: linked.name }} courseId={course.id} onClose={() => setDuplicating(false)} />
       )}
     </Card>
   );

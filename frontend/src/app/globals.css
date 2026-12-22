@@ -58,3 +58,22 @@ body {
 ::selection {
   background: var(--color-brand-200);
 }
+
+/* Template editor (components/template-editor): text edited in place and variable tags */
+.tpl-text-editor {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tpl-text-editor p {
+  margin: 0;
+}
+.tpl-variable {
+  border-radius: 4px;
+  background: var(--color-brand-100);
+  box-shadow: inset 0 0 0 1px var(--color-brand-300);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+.tpl-variable.ProseMirror-selectednode {
+  background: var(--color-brand-300);
+}

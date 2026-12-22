@@ -68,6 +68,12 @@ const REGISTRATION: NavLink[] = [
     hint: "Busca e dados",
     icon: icon("M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m15-9a3 3 0 1 0 0-6M21 19v-1a4 4 0 0 0-3-3.87M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"),
   },
+  {
+    href: "/templates",
+    label: "Templates",
+    hint: "Modelos dos certificados",
+    icon: icon("M4 4h16v16H4zM8 8h8M8 12h8M8 16h4"),
+  },
 ];
 
 const SETTINGS: NavLink[] = [
