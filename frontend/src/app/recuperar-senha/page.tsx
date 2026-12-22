@@ -3,6 +3,8 @@
 // Password recovery:
 //   1. without a session: ask for the e-mail → Supabase sends a link back here;
 //   2. arriving from the link (recovery session): choose the new password.
+//   3. arriving from an invite (Configurações › Usuários): the new user
+//      chooses their first password here too ("type=invite" in the URL).
 //      Accounts with 2FA confirm the code first (Supabase requires aal2).
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -22,20 +24,23 @@ export default function RecoverPasswordPage() {
   const [passwords, setPasswords] = useState({ password: "", confirm: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invited, setInvited] = useState(false);
 
   useEffect(() => {
     if (!supabaseConfigured) return;
     const auth = supabase().auth;
-    const enterReset = async () => {
+    const enterReset = async (fromInvite = false) => {
       const { data } = await auth.mfa.getAuthenticatorAssuranceLevel();
+      if (fromInvite) setInvited(true);
       setMode(data && data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "needs_code" : "reset");
     };
-    // The link brings "type=recovery" in the URL; supabase-js also emits
-    // PASSWORD_RECOVERY once it reads it.
-    if (window.location.hash.includes("type=recovery")) {
+    // The link brings "type=recovery" (or "type=invite") in the URL;
+    // supabase-js also emits PASSWORD_RECOVERY once it reads a recovery link.
+    const fromInvite = window.location.hash.includes("type=invite");
+    if (window.location.hash.includes("type=recovery") || fromInvite) {
       // A fresh session: an old activity mark must not end it (lib/auth.tsx).
       markActivity();
-      void enterReset();
+      void enterReset(fromInvite);
     }
     const { data } = auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setTimeout(() => void enterReset(), 0);
@@ -86,10 +91,13 @@ export default function RecoverPasswordPage() {
 
   if (mode === "reset" || mode === "done") {
     return (
-      <AuthShell title="Escolha a nova senha">
+      <AuthShell
+        title={invited ? "Bem-vindo(a)! Escolha sua senha" : "Escolha a nova senha"}
+        subtitle={invited ? "Você foi convidado(a) para o sistema de certificados. Defina a senha para entrar." : undefined}
+      >
         {mode === "done" ? (
           <div className="space-y-4">
-            <Alert kind="success">Senha alterada.</Alert>
+            <Alert kind="success">{invited ? "Senha definida." : "Senha alterada."}</Alert>
             <Button onClick={() => router.replace("/")}>Ir para o sistema</Button>
           </div>
         ) : (
@@ -97,7 +105,7 @@ export default function RecoverPasswordPage() {
             <PasswordFields value={passwords} onChange={setPasswords} />
             {error && <Alert kind="error">{error}</Alert>}
             <Button type="submit" loading={busy}>
-              Salvar nova senha
+              {invited ? "Salvar senha" : "Salvar nova senha"}
             </Button>
           </form>
         )}

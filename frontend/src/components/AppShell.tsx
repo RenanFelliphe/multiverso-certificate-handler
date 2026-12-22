@@ -107,10 +107,31 @@ const REGISTRATION: NavLink[] = [
 
 const SETTINGS: NavLink[] = [
   {
+    href: "/configuracoes/usuarios",
+    label: "Usuários",
+    hint: "Convidar, nível, desativar",
+    icon: icon("M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm9-2v6m3-3h-6"),
+    ownerOnly: true,
+  },
+  {
     href: "/configuracoes/listas",
     label: "Listas",
     hint: "Origens, programas, áreas",
     icon: icon("M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"),
+    ownerOnly: true,
+  },
+  {
+    href: "/configuracoes/registro",
+    label: "Registro de ações",
+    hint: "Quem fez o quê (audit log)",
+    icon: icon("M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 7h6m-6 4h4"),
+    ownerOnly: true,
+  },
+  {
+    href: "/configuracoes/excluidos",
+    label: "Itens excluídos",
+    hint: "Restaurar alunos, cursos, edições",
+    icon: icon("M4 7h16M10 11v6M14 11v6M5 7l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M9 7V4h6v3"),
     ownerOnly: true,
   },
 ];
