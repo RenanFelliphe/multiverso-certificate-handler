@@ -13,8 +13,15 @@
   só para telas ≥ 1024 px (em telas menores, aviso "use um computador").
   Consultas (alunos, cursos, certificados, dashboards) funcionam no
   celular, em modo leitura e download.
-- **Barra lateral fixa** com as seções; no celular vira menu.
-- **Busca global** sempre no topo (atalho `Ctrl+K` ou `/`).
+- **Barra lateral fixa** com as seções, **recolhível**: aberta (ícones e
+  nomes) ou recolhida (só ícones, o nome aparece ao passar o mouse).
+  Alterna pelo botão "Recolher menu" no rodapé ou pela tecla `[`; a
+  escolha fica salva no navegador. As seções (Emissão, Ferramentas…)
+  abrem e fecham como dropdowns, também lembradas; ao entrar numa página
+  de uma seção fechada, ela abre. No celular o botão de menu do
+  cabeçalho a abre numa gaveta.
+- **Cabeçalho** fixo no topo do conteúdo: busca global (atalho `Ctrl+K`
+  ou `/`) e, à direita, o menu do usuário (Minha conta, Sair).
 - Itens que o usuário não pode usar **não aparecem** (em vez de aparecer
   desabilitados).
 
@@ -23,7 +30,6 @@
 ```
 ┌──────────────────────────┐
 │ [logo]                   │
-│ 🔍 Buscar…        Ctrl+K │
 │                          │
 │ Início                   │  pendências e atalhos
 │                          │
@@ -54,8 +60,24 @@
 │   Itens excluídos        │  restaurar
 │                          │
 │ ─────────────            │
-│ Renan Felliphe · Owner ▾ │  minha conta, 2FA, sair
+│ « Recolher menu      [   │
 └──────────────────────────┘
+```
+
+Recolhida (68 px), a mesma ordem só com ícones; os títulos dos grupos
+viram linhas divisórias:
+
+```
+┌────┐
+│ ⛰  │
+│ ⌂  │
+│ ── │
+│ ⬇  │
+│ ✓  │
+│ …  │
+│ ── │
+│ »  │
+└────┘
 ```
 
 ## 3. Rotas

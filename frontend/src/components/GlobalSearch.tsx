@@ -1,8 +1,8 @@
 "use client";
 
 // Global search (docs/cursos-alunos-dashboards/design.md §9.1,
-// docs/navegacao.md §1): a field at the top of the menu; Ctrl+K or "/"
-// opens it anywhere. Students (also by former names), courses, editions
+// docs/navegacao.md §1): opened from the menu, or with Ctrl+K or "/"
+// anywhere. Students (also by former names), courses, editions
 // and verification codes, grouped by type; Enter opens the first result,
 // arrows move between them.
 
@@ -60,7 +60,11 @@ function hits(results: SearchResults | null): { group: string; items: Hit[] }[] 
   ].filter((g) => g.items.length > 0);
 }
 
-export function GlobalSearch() {
+/**
+ * The search dialog and its shortcut, once per page: the menu's buttons
+ * (sidebar, mobile bar) only call `openSearch`.
+ */
+export function useGlobalSearch() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
@@ -77,32 +81,17 @@ export function GlobalSearch() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex w-full shrink-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-ink-50/60 px-3 py-2 text-left text-sm text-ink-500 hover:border-brand-300 hover:bg-white"
-      >
-        <span className="flex items-center gap-2">
-          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-4.3-4.3M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z" />
-          </svg>
-          Buscar…
-        </span>
-        <kbd className="hidden rounded border border-ink-200 bg-white px-1.5 text-[10px] font-semibold text-ink-400 lg:inline">Ctrl K</kbd>
-      </button>
-      {open && (
-        <SearchDialog
-          onClose={() => setOpen(false)}
-          onOpen={(href) => {
-            setOpen(false);
-            router.push(href);
-          }}
-        />
-      )}
-    </>
-  );
+  const searchDialog = open ? (
+    <SearchDialog
+      onClose={() => setOpen(false)}
+      onOpen={(href) => {
+        setOpen(false);
+        router.push(href);
+      }}
+    />
+  ) : null;
+
+  return { openSearch: () => setOpen(true), searchDialog };
 }
 
 function SearchDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (href: string) => void }) {

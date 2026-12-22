@@ -440,7 +440,8 @@ export function SplitTool({ repeat = null }: { repeat?: { config: SplitConfig; s
                 </div>
               )}
 
-              <div className="sticky top-0 z-10 -mx-2 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-white/95 px-2 py-2 backdrop-blur">
+              {/* top-16: below the sticky app header (components/Header.tsx) */}
+              <div className="sticky top-16 z-10 -mx-2 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-white/95 px-2 py-2 backdrop-blur">
                 <span className="text-sm text-ink-600">
                   {selected.size > 0 ? `${selected.size} selecionada${selected.size === 1 ? "" : "s"}:` : "Nenhuma página selecionada"}
                 </span>

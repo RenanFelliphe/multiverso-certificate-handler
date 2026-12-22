@@ -14,6 +14,39 @@ export function Logo({ className = "", preload = false }: { className?: string; 
   );
 }
 
+/** Only the mountains of the logo (about 48:17), for the sidebar's brand tile. */
+export function LogoMark({ width = 48, className = "" }: { width?: number; className?: string }) {
+  const k = width / 48;
+  return (
+    <span className={`block overflow-hidden ${className}`} style={{ width, height: Math.round(17 * k) }}>
+      <Image
+        src="/rio-pomba-valley-logo.png"
+        alt=""
+        width={608}
+        height={444}
+        style={{ width: 54 * k, height: "auto", maxWidth: "none", marginTop: -k, marginLeft: -3 * k }}
+      />
+    </span>
+  );
+}
+
+/** Brand tile and name (sidebar, mobile header). `fade` hides the name in the collapsed sidebar. */
+export function BrandLockup({ fade = "" }: { fade?: string }) {
+  return (
+    <>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-ink-200/80">
+        <LogoMark width={32} />
+      </span>
+      <span className={`min-w-0 leading-tight ${fade}`}>
+        <span className="block text-[10px] font-semibold tracking-[0.16em] whitespace-nowrap text-brand-600 uppercase">
+          Rio Pomba Valley
+        </span>
+        <span className="block font-serif text-[15px] whitespace-nowrap text-ink-900">Certificados</span>
+      </span>
+    </>
+  );
+}
+
 type Point = [number, number];
 
 // Low-poly mountain range in the style of the brand mark: green facets,

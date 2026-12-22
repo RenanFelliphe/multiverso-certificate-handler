@@ -46,6 +46,18 @@
   --font-serif: var(--font-baskerville), ui-serif, Georgia, serif;
 }
 
+/*
+ * `rail:` — styles of the collapsed desktop sidebar (lib/sidebar.ts). Only
+ * from lg up: the mobile drawer always shows the full menu.
+ */
+@custom-variant rail {
+  @media (width >= 64rem) {
+    :where(html[data-sidebar="collapsed"]) & {
+      @slot;
+    }
+  }
+}
+
 html {
   background: var(--color-ink-50);
 }

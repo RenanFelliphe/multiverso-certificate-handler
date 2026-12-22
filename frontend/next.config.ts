@@ -7,6 +7,8 @@ const API_URL = process.env.API_URL ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  // Bottom-left (the default) sits on top of the sidebar.
+  devIndicators: { position: "bottom-right" },
   // Shared workspace packages (packages/*), compiled to ESM.
   transpilePackages: ["@certificados/page-planner", "@certificados/template-engine"],
   experimental: {
