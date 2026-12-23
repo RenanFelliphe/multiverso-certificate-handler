@@ -6,8 +6,12 @@
 // color of any pixel on screen (an element on the page, an image, a logo):
 // it uses the browser EyeDropper API (Chrome, Edge, Opera), and is hidden
 // where the browser has none.
+//
+// The panel is a Popover (Popover.tsx): it opens over everything, by its
+// button and inside the window, never cut by the column or the canvas.
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Popover } from "./Popover";
 
 const RECENT_KEY = "templates:recentColors";
 
@@ -98,6 +102,7 @@ export function ColorPicker({
   templateColors = [],
   label,
   allowNone = false,
+  size = "h-[26px] w-full",
 }: {
   color: string | null;
   /** Omitted = no opacity slider (text colors). */
@@ -106,42 +111,42 @@ export function ColorPicker({
   templateColors?: string[];
   label: string;
   allowNone?: boolean;
+  /** Height and width of the button: fills its cell in the panel by default. */
+  size?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="relative" ref={ref}>
+    <>
       <button
+        ref={trigger}
         type="button"
         aria-label={label}
         title={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-1.5 py-1 hover:border-ink-300"
+        className={`${size} flex min-w-0 items-center gap-1.5 rounded-lg border bg-white px-1 transition-colors ${
+          open ? "border-brand-500 ring-2 ring-brand-100" : "border-ink-200 hover:border-ink-300"
+        }`}
       >
-        <ColorSwatch color={color} opacity={opacity ?? 1} />
-        <span className="font-mono text-[11px] text-ink-600">{color ?? "nenhuma"}</span>
+        <ColorSwatch color={color} opacity={opacity ?? 1} className="h-[18px] w-[18px]" />
+        <span className="min-w-0 truncate font-mono text-[11px] text-ink-600">{color ?? "nenhuma"}</span>
       </button>
       {open && (
-        <ColorPanel
-          color={color ?? "#000000"}
-          opacity={opacity}
-          templateColors={templateColors}
-          allowNone={allowNone}
-          onChange={(c, o) => onChange(c, o)}
-          onDone={() => setOpen(false)}
-        />
+        <Popover anchor={trigger} label={label} onClose={() => setOpen(false)} className="w-60 p-3">
+          <ColorPanel
+            color={color ?? "#000000"}
+            opacity={opacity}
+            templateColors={templateColors}
+            allowNone={allowNone}
+            onChange={(c, o) => onChange(c, o)}
+            onDone={() => setOpen(false)}
+          />
+        </Popover>
       )}
-    </div>
+    </>
   );
 }
 
@@ -237,7 +242,7 @@ function ColorPanel({
     );
 
   return (
-    <div className="absolute top-full right-0 z-40 mt-1 w-60 space-y-3 rounded-xl border border-ink-200 bg-white p-3 shadow-xl">
+    <div className="space-y-3">
       <div
         ref={area}
         onPointerDown={dragArea}

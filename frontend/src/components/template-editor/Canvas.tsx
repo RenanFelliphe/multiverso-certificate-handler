@@ -646,7 +646,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   const hideTableCellText = editing?.element.type === "table" ? null : hidden;
 
   return (
-    <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto bg-ink-100" onPointerDown={(e) => e.target === e.currentTarget && onBackgroundDown(e)}>
+    <div ref={scrollRef} data-canvas-scroll className="relative min-h-0 flex-1 overflow-auto bg-ink-100" onPointerDown={(e) => e.target === e.currentTarget && onBackgroundDown(e)}>
       <div className="relative" style={{ width: W * z + 2 * PAD, height: H * z + 2 * PAD }} onPointerDown={(e) => e.target === e.currentTarget && onBackgroundDown(e)}>
         <div className="absolute shadow-[0_2px_12px_rgba(35,36,38,0.18)]" style={{ left: PAD, top: PAD, width: W * z, height: H * z }}>
           <svg

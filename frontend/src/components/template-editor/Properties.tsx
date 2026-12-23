@@ -1,10 +1,13 @@
 "use client";
 
-// Right column (docs/templates/design.md §15): properties of the selection,
-// changing with its type; without a selection, the page (size, background).
-// Positions and sizes are shown in mm (the document keeps points).
+// Right column, "Editor" (docs/templates/design.md §15): properties of the
+// selection, changing with its type; without a selection, a hint (paper
+// size and background are in Arquivo and Inserir). Positions and sizes are
+// shown in mm (the document keeps points). Its floating panels (colors,
+// paragraph, Aa) are Popovers: they open beside the column, over the page,
+// level with their button (the column is marked data-popover-side).
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   cellAt,
   documentColors,
@@ -37,6 +40,7 @@ import { alignSelection, distributeSelection, fixTextBox, groupSelection, ungrou
 import { ColorPicker } from "./ColorPicker";
 import { AssetPicker, FontUploadDialog } from "./dialogs";
 import { PanelTitle } from "./panels";
+import { Popover } from "./Popover";
 import { cssFamily, resources } from "./resources";
 import { AlignIcon } from "./FormatBar";
 import { applyWholeStyle, changeCase, type CaseMode } from "./richText";
@@ -569,7 +573,7 @@ function TextStyleSection({
           </div>
           {fit && <FitToggle on={fit.on} onToggle={fit.onToggle} />}
         </div>
-        <div>
+        <div className="min-w-0">
           <span className="block text-[10px] font-semibold text-ink-400">Cor</span>
           <ColorPicker label="Cor do texto" color={style.color} templateColors={colors} onChange={(color) => color && onChange({ color }, "color")} />
         </div>
@@ -599,11 +603,10 @@ function TextStyleSection({
 }
 
 /**
- * A button of the paragraph grid that opens a small popover under it. The
- * popover is fixed-positioned (the panel scrolls), and a click outside,
- * Escape, scrolling the panel or resizing the window closes it, and so
- * does a click on an option marked `data-close`. Before it closes, the
- * focused field is blurred so a typed value is kept.
+ * A button of the paragraph grid that opens a small popover (a Popover:
+ * beside the column, level with the button, following the panel's
+ * scroll). A click outside, Escape or an option marked `data-close` closes
+ * it; a typed value is kept.
  */
 function PopoverButton({
   label,
@@ -623,7 +626,6 @@ function PopoverButton({
   hint?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState<CSSProperties>({});
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
 
@@ -632,47 +634,6 @@ function PopoverButton({
     if (active instanceof HTMLElement && popover.current?.contains(active)) active.blur();
     setOpen(false);
   };
-
-  useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
-    const r = trigger.current.getBoundingClientRect();
-    const width = 232;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    setStyle(window.innerHeight - r.bottom < 240 ? { left, bottom: window.innerHeight - r.top + 4, width } : { left, top: r.bottom + 4, width });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const shut = () => {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && popover.current?.contains(active)) active.blur();
-      setOpen(false);
-    };
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (popover.current?.contains(target) || trigger.current?.contains(target)) return;
-      shut();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      shut();
-      trigger.current?.focus();
-    };
-    const onScroll = (e: Event) => {
-      if (!popover.current?.contains(e.target as Node)) shut();
-    };
-    document.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", shut);
-    return () => {
-      document.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", shut);
-    };
-  }, [open]);
 
   return (
     <>
@@ -695,17 +656,12 @@ function PopoverButton({
         </svg>
       </button>
       {open && (
-        <div
-          ref={popover}
-          role="dialog"
-          aria-label={label}
-          style={style}
-          onClick={(e) => (e.target as HTMLElement).closest("[data-close]") && close()}
-          className="fixed z-50 rounded-xl border border-ink-200 bg-white p-2.5 text-xs shadow-xl"
-        >
-          <span className="mb-1.5 block text-[10px] font-semibold text-ink-400">{label}</span>
-          {children}
-        </div>
+        <Popover anchor={trigger} label={label} onClose={() => setOpen(false)} className="w-58 p-2.5 text-xs">
+          <div ref={popover} onClick={(e) => (e.target as HTMLElement).closest("[data-close]") && close()}>
+            <span className="mb-1.5 block text-[10px] font-semibold text-ink-400">{label}</span>
+            {children}
+          </div>
+        </Popover>
       )}
     </>
   );
@@ -759,62 +715,47 @@ function ParagraphControls({ content, onChange }: { content: TextContent; onChan
   const align = content.paragraphs.every((x) => x.align === p.align) ? p.align : null;
   return (
     <div className="grid grid-cols-4 gap-1">
-        <PopoverButton label="Alinhamento horizontal" icon={<AlignIcon align={align ?? "left"} />}>
-          {(
-            <div className="grid grid-cols-2 gap-1">
-              {(["left", "center", "right", "justify"] as const).map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  aria-pressed={align === a}
-                  className={optionClass(align === a)}
-                  data-close
-                  onClick={() => setAll({ align: a })}
-                >
-                  <AlignIcon align={a} />
-                  {ALIGN_LABELS[a]}
-                </button>
-              ))}
-            </div>
-          )}
-        </PopoverButton>
-        <PopoverButton label="Alinhamento vertical" icon={<VAlignIcon align={content.verticalAlign} />}>
-          {(
-            <div className="space-y-0.5">
-              {(["top", "middle", "bottom"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={content.verticalAlign === v}
-                  className={optionClass(content.verticalAlign === v)}
-                  data-close
-                  onClick={() => onChange({ verticalAlign: v })}
-                >
-                  <VAlignIcon align={v} />
-                  {VALIGN_LABELS[v]}
-                </button>
-              ))}
-            </div>
-          )}
-        </PopoverButton>
-        <PopoverButton label="Recuo" icon={<IndentIcon />}>
-          {(
-            <div className="grid grid-cols-2 gap-2">
-              <NumField label="1ª linha" suffix="mm" value={toMm(p.indentFirstLine)} step={0.5} onChange={(v) => setAll({ indentFirstLine: toPt(v) }, "indent1")} />
-              <NumField label="Esquerdo" suffix="mm" min={0} value={toMm(p.indentLeft)} step={0.5} onChange={(v) => setAll({ indentLeft: toPt(v) }, "indentL")} />
-            </div>
-          )}
-        </PopoverButton>
-        <PopoverButton label="Espaçamento" icon={<SpacingIcon />}>
-          {(
-            <div className="grid grid-cols-2 gap-2">
-              <NumField label="Entre linhas" suffix="×" min={0.5} max={5} step={0.05} value={p.lineHeight} onChange={(lineHeight) => setAll({ lineHeight }, "lh")} />
-              <NumField label="Entre parágrafos" suffix="pt" min={0} value={p.spaceAfter} onChange={(spaceAfter) => setAll({ spaceAfter }, "space")} />
-              <NumField label="Entre letras" suffix="pt" min={-50} max={200} step={0.1} value={p.letterSpacing ?? 0} onChange={(letterSpacing) => setAll({ letterSpacing }, "ls")} />
-              <NumField label="Entre palavras" suffix="pt" min={-50} max={200} step={0.5} value={p.wordSpacing ?? 0} onChange={(wordSpacing) => setAll({ wordSpacing }, "ws")} />
-            </div>
-          )}
-        </PopoverButton>
+      <PopoverButton label="Alinhamento horizontal" icon={<AlignIcon align={align ?? "left"} />}>
+        <div className="grid grid-cols-2 gap-1">
+          {(["left", "center", "right", "justify"] as const).map((a) => (
+            <button key={a} type="button" aria-pressed={align === a} className={optionClass(align === a)} data-close onClick={() => setAll({ align: a })}>
+              <AlignIcon align={a} />
+              {ALIGN_LABELS[a]}
+            </button>
+          ))}
+        </div>
+      </PopoverButton>
+      <PopoverButton label="Alinhamento vertical" icon={<VAlignIcon align={content.verticalAlign} />}>
+        <div className="space-y-0.5">
+          {(["top", "middle", "bottom"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={content.verticalAlign === v}
+              className={optionClass(content.verticalAlign === v)}
+              data-close
+              onClick={() => onChange({ verticalAlign: v })}
+            >
+              <VAlignIcon align={v} />
+              {VALIGN_LABELS[v]}
+            </button>
+          ))}
+        </div>
+      </PopoverButton>
+      <PopoverButton label="Recuo" icon={<IndentIcon />}>
+        <div className="grid grid-cols-2 gap-2">
+          <NumField label="1ª linha" suffix="mm" value={toMm(p.indentFirstLine)} step={0.5} onChange={(v) => setAll({ indentFirstLine: toPt(v) }, "indent1")} />
+          <NumField label="Esquerdo" suffix="mm" min={0} value={toMm(p.indentLeft)} step={0.5} onChange={(v) => setAll({ indentLeft: toPt(v) }, "indentL")} />
+        </div>
+      </PopoverButton>
+      <PopoverButton label="Espaçamento" icon={<SpacingIcon />}>
+        <div className="grid grid-cols-2 gap-2">
+          <NumField label="Entre linhas" suffix="×" min={0.5} max={5} step={0.05} value={p.lineHeight} onChange={(lineHeight) => setAll({ lineHeight }, "lh")} />
+          <NumField label="Entre parágrafos" suffix="pt" min={0} value={p.spaceAfter} onChange={(spaceAfter) => setAll({ spaceAfter }, "space")} />
+          <NumField label="Entre letras" suffix="pt" min={-50} max={200} step={0.1} value={p.letterSpacing ?? 0} onChange={(letterSpacing) => setAll({ letterSpacing }, "ls")} />
+          <NumField label="Entre palavras" suffix="pt" min={-50} max={200} step={0.5} value={p.wordSpacing ?? 0} onChange={(wordSpacing) => setAll({ wordSpacing }, "ws")} />
+        </div>
+      </PopoverButton>
     </div>
   );
 }

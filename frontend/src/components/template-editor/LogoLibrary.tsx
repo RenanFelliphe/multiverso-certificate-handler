@@ -16,9 +16,10 @@
 // as they come into view; the original file is only fetched to enlarge,
 // download or insert a logo.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Alert, LoadingBlock, Modal, Spinner, fieldClass } from "@/components/ui";
+import { Popover } from "./Popover";
 import { request } from "@/lib/api";
 import {
   createLogo,
@@ -933,8 +934,8 @@ function LogoViewer({
   );
 }
 
-/** The ⋯ menu of a logo. Fixed-positioned so the scrolling grid doesn't clip
- *  it; "Mover para" and "Copiar para" swap the menu for the list of groups. */
+/** The ⋯ menu of a logo, a Popover (the scrolling grid and the modal don't
+ *  clip it); "Mover para" and "Copiar para" swap the menu for the list of groups. */
 function LogoMenu({
   others,
   onRemove,
@@ -953,7 +954,7 @@ function LogoMenu({
   onCopy: (group: LogoGroupView) => void;
 }) {
   const [pane, setPane] = useState<"main" | "move" | "copy">("main");
-  const { open, setOpen, close, style, ref, trigger } = usePopover(() => setPane("main"));
+  const { open, setOpen, close, trigger } = usePopover(() => setPane("main"));
 
   const pick = (fn: () => void) => () => {
     close();
@@ -961,7 +962,7 @@ function LogoMenu({
   };
 
   return (
-    <div ref={ref} className="relative -mr-1.5 shrink-0">
+    <div className="relative -mr-1.5 shrink-0">
       <button
         ref={trigger}
         type="button"
@@ -974,7 +975,7 @@ function LogoMenu({
         <Icon name="dots" />
       </button>
       {open && (
-        <div role="menu" style={style} className="fixed z-[80] rounded-xl border border-ink-200 bg-white p-1.5 shadow-lg">
+        <Popover anchor={trigger} align="end" role="menu" label="Ações do logo" onClose={close} className="w-56 p-1.5">
           {pane === "main" ? (
             <>
               <button role="menuitem" type="button" className={menuItem} onClick={pick(onView)}>
@@ -1017,7 +1018,7 @@ function LogoMenu({
               </div>
             </>
           )}
-        </div>
+        </Popover>
       )}
     </div>
   );
@@ -1026,13 +1027,11 @@ function LogoMenu({
 const menuItem =
   "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100/70 disabled:cursor-not-allowed disabled:text-ink-300 disabled:hover:bg-transparent";
 
-/** A popover opened from a button: fixed-positioned under it (or above, when
- *  there's no room), so scrolling containers don't clip it; a click outside,
- *  scrolling, resizing or Escape closes it (Escape doesn't reach the modals). */
+/** The open state of a menu shown in a Popover (Popover.tsx: it opens by the
+ *  button, inside the window, over the modal; a click outside or Escape
+ *  closes it, and Escape doesn't reach the modals). */
 function usePopover(onClosed?: () => void) {
   const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState<CSSProperties>({});
-  const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
   const onClosedRef = useRef(onClosed);
@@ -1044,44 +1043,7 @@ function usePopover(onClosed?: () => void) {
     onClosedRef.current?.();
   };
 
-  useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
-    const r = trigger.current.getBoundingClientRect();
-    const width = 224;
-    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
-    setStyle(window.innerHeight - r.bottom < 280 ? { left, bottom: window.innerHeight - r.top + 4, width } : { left, top: r.bottom + 4, width });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      setOpen(false);
-      onClosedRef.current?.();
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      close();
-    };
-    const onScroll = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) close();
-    };
-    document.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open]);
-
-  return { open, setOpen, close, style, ref, trigger };
+  return { open, setOpen, close, trigger };
 }
 
 /** A button that opens the list of the other groups (Mover para / Copiar para, in the viewer). */
@@ -1100,9 +1062,9 @@ function GroupPicker({
   onOpenChange: (open: boolean) => void;
   onPick: (group: LogoGroupView) => void;
 }) {
-  const { open, setOpen, close, style, ref, trigger } = usePopover(() => onOpenChange(false));
+  const { open, setOpen, close, trigger } = usePopover(() => onOpenChange(false));
   return (
-    <div ref={ref} className="relative">
+    <div className="relative">
       <button
         ref={trigger}
         type="button"
@@ -1121,7 +1083,7 @@ function GroupPicker({
         <Icon name="chevron" className={`h-3 w-3 transition-transform ${open ? "-rotate-90" : "rotate-90"}`} />
       </button>
       {open && (
-        <div role="menu" style={style} className="fixed z-[80] max-h-64 overflow-y-auto rounded-xl border border-ink-200 bg-white p-1.5 shadow-lg">
+        <Popover anchor={trigger} align="end" role="menu" label={label} onClose={close} className="max-h-64 w-56 p-1.5">
           {others.map((g) => (
             <button
               key={g.id}
@@ -1138,7 +1100,7 @@ function GroupPicker({
               <span className="text-[11px] text-ink-400">{g.logos.length}</span>
             </button>
           ))}
-        </div>
+        </Popover>
       )}
     </div>
   );

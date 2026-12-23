@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { formatBytes, type Download } from "@/lib/api";
 
@@ -233,8 +234,19 @@ export function FailureList({ title, items }: { title: string; items: { key: str
 export const fieldClass =
   "rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 focus:outline-none";
 
-/** Centered dialog; Escape or a click outside closes it. With `onBack`, a
- *  back arrow precedes the title and Escape goes back instead of closing. */
+/** Open modals, the last one on top: only it answers Escape. */
+const openModals: string[] = [];
+const noSubscription = () => () => {};
+
+/**
+ * Centered dialog; Escape or a click outside closes it. With `onBack`, a
+ * back arrow precedes the title and Escape goes back instead of closing.
+ *
+ * Drawn in a portal on <body>: no ancestor (a scrolling panel, a transform,
+ * a blur) can trap it inside a section. Taller than the window, it scrolls
+ * whole (the top never gets cut). Opened over another one, Escape closes
+ * only the one on top.
+ */
 export function Modal({
   title,
   onClose,
@@ -251,23 +263,40 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const id = useId();
+  // portals need the browser's document: nothing on the server
+  const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
+  const escapeRef = useRef(onBack ?? onClose);
   useEffect(() => {
+    escapeRef.current = onBack ?? onClose;
+  });
+
+  useEffect(() => {
+    openModals.push(id);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") (onBack ?? onClose)();
+      if (e.key === "Escape" && openModals[openModals.length - 1] === id) escapeRef.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onBack]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const at = openModals.indexOf(id);
+      if (at >= 0) openModals.splice(at, 1);
+    };
+  }, [id]);
 
-  return (
+  if (!inBrowser) return null;
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/50 p-4 backdrop-blur-sm sm:items-center"
-      onMouseDown={onClose}
+      className="fixed inset-0 z-50 flex justify-center overflow-y-auto overscroll-contain bg-ink-900/50 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        // the backdrop itself, not its scroll bar
+        if (e.target === e.currentTarget && e.clientX < e.currentTarget.clientWidth) onClose();
+      }}
     >
-      <div className={`w-full ${wide ? "max-w-4xl" : "max-w-2xl"} rounded-2xl bg-white shadow-xl`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`h-fit w-full ${wide ? "max-w-4xl" : "max-w-2xl"} rounded-2xl bg-white shadow-xl sm:my-auto`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 border-b border-ink-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-2">
             {onBack && (
@@ -296,7 +325,8 @@ export function Modal({
         </div>
         <div className="px-6 py-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

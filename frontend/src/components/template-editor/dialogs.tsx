@@ -5,7 +5,6 @@
 // (T9), and the save conflict (design §11).
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { FONT_VARIANTS, type FontVariant, type TemplateDocument } from "@certificados/template-engine";
 import { Alert, Button, FileDrop, FormField, LoadingBlock, Modal, Pill, fieldClass } from "@/components/ui";
@@ -184,10 +183,9 @@ export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string)
     }
   };
 
-  // portal: opened from the floating text bar, whose ancestors may be
-  // transformed (a fixed overlay would be trapped there). React events still
-  // bubble through the opener, so a click here does not end the text edit.
-  return createPortal(
+  // the Modal is a portal (no ancestor traps it); React events still bubble
+  // through the opener, so a click here does not end the text edit
+  return (
     <Modal title="Adicionar fonte" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <FormField label="Nome da família">
@@ -219,8 +217,7 @@ export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string)
           </Button>
         </div>
       </div>
-    </Modal>,
-    document.body
+    </Modal>
   );
 }
 

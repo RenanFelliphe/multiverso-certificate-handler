@@ -200,7 +200,8 @@ function EditorView({ store }: { store: EditorStore }) {
           {/* pages, fixed under the page (like Canva's) */}
           <PagesPanel store={store} layout={layout} />
         </div>
-        <aside className="relative shrink-0 border-l border-ink-200 bg-white" style={{ width: rightWidth }}>
+        {/* data-popover-side: its color and paragraph panels open beside the column, over the page (Popover.tsx) */}
+        <aside data-popover-side="left" className="relative shrink-0 border-l border-ink-200 bg-white" style={{ width: rightWidth }}>
           <ResizeHandle side="left" width={rightWidth} size={RIGHT_COLUMN} onResize={setRightWidth} label="Largura da coluna de propriedades" />
           <div className="h-full overflow-y-auto">
             <PropertiesPanel store={store} />

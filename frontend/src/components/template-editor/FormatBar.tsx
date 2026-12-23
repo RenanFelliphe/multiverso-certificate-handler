@@ -8,8 +8,14 @@
 // - the whole text, while the text is only selected (ElementFormatBar) —
 //   like the properties panel with nothing selected inside the text;
 // - the selected stretch, while the text is being edited (EditorFormatBar).
+//
+// It stays in the visible part of the canvas: above the text, or below it
+// when there's no room above (stuck to the top edge if neither fits);
+// shifted sideways rather than cut, and on two rows when the canvas is
+// narrower than it. Its color picker and variable menu are Popovers, over
+// everything.
 
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { variantOf, type TemplateDocument, type TextContent, type TextStyle } from "@certificados/template-engine";
 import { ColorPicker } from "./ColorPicker";
@@ -46,13 +52,51 @@ const btn = (active: boolean) =>
 
 const ALIGN_LABEL = { left: "Alinhar à esquerda", center: "Centralizar", right: "Alinhar à direita", justify: "Justificar" } as const;
 
-/** Box corners → where the bar goes (above the box, in screen pixels). */
-export function barPosition(matrix: readonly number[], width: number, height: number, zoom: number): { left: number; top: number } {
+/** The box's extent on the page, in screen pixels (the bar goes above it, or below). */
+export interface BarBox {
+  left: number;
+  top: number;
+  bottom: number;
+}
+
+/** Box corners → where the bar goes (in screen pixels). */
+export function barPosition(matrix: readonly number[], width: number, height: number, zoom: number): BarBox {
   const [a, b, c, d, e, f] = matrix;
+  const ys = [f, f + b * width, f + d * height, f + b * width + d * height];
   return {
     left: Math.min(e, e + a * width, e + c * height, e + a * width + c * height) * zoom,
-    top: Math.min(f, f + b * width, f + d * height, f + b * width + d * height) * zoom,
+    top: Math.min(...ys) * zoom,
+    bottom: Math.max(...ys) * zoom,
   };
+}
+
+/** Space between the bar and the box, and the edges of the visible canvas (px). */
+const BAR_GAP = 8;
+const BAR_EDGE = 8;
+
+/**
+ * Places the bar (a child of the page) in the visible part of the canvas
+ * (the element marked data-canvas-scroll), as the top of this file says.
+ */
+function placeBar(el: HTMLElement | null, box: BarBox) {
+  const page = el?.offsetParent;
+  const scroller = el?.closest<HTMLElement>("[data-canvas-scroll]");
+  if (!el || !(page instanceof HTMLElement) || !scroller) return;
+  const p = page.getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  // the visible canvas, in the page's coordinates (scroll bars left out)
+  const view = { left: s.left - p.left, top: s.top - p.top, right: s.left + scroller.clientWidth - p.left, bottom: s.top + scroller.clientHeight - p.top };
+  el.style.maxWidth = `${Math.max(160, view.right - view.left - 2 * BAR_EDGE)}px`;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const minY = view.top + 2;
+  const maxY = view.bottom - BAR_EDGE;
+  const above = box.top - BAR_GAP - h;
+  const below = box.bottom + BAR_GAP;
+  const y = above >= minY ? above : below + h <= maxY ? below : minY;
+  const x = Math.max(view.left + BAR_EDGE, Math.min(box.left, view.right - BAR_EDGE - w));
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
 }
 
 function FormatBarView({
@@ -62,24 +106,45 @@ function FormatBarView({
   templateColors,
   left,
   top,
+  bottom,
 }: {
   state: BarState;
   actions: BarActions;
   doc: TemplateDocument;
   templateColors: string[];
-  left: number;
-  top: number;
-}) {
+} & BarBox) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
   const [uploading, setUploading] = useState(false);
   const family = resources.familyOf(state.family);
   const has = (bold: boolean, italic: boolean) => Boolean(family?.variants[variantOf(bold, italic)]);
   const { setStyle } = actions;
+  const bar = useRef<HTMLDivElement>(null);
+  const box = useRef<BarBox>({ left, top, bottom });
+
+  // placed before each paint (the box or the bar's content changed)…
+  useLayoutEffect(() => {
+    box.current = { left, top, bottom };
+    placeBar(bar.current, box.current);
+  });
+  // …and when the canvas scrolls or changes size
+  useEffect(() => {
+    const scroller = bar.current?.closest<HTMLElement>("[data-canvas-scroll]");
+    if (!scroller) return;
+    const place = () => placeBar(bar.current, box.current);
+    const resized = new ResizeObserver(place);
+    resized.observe(scroller);
+    scroller.addEventListener("scroll", place, { passive: true });
+    return () => {
+      resized.disconnect();
+      scroller.removeEventListener("scroll", place);
+    };
+  }, []);
 
   return (
     <div
-      className="absolute z-30 flex items-center gap-1 rounded-xl border border-ink-200 bg-white px-2 py-1 shadow-lg"
+      ref={bar}
+      className="absolute z-30 flex flex-wrap items-center gap-1 rounded-xl border border-ink-200 bg-white px-2 py-1 shadow-lg"
       style={{ left: Math.max(0, left), top: Math.max(-44, top - 46) }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
@@ -144,7 +209,7 @@ function FormatBarView({
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
       />
-      <ColorPicker label="Cor do texto" color={state.color} onChange={(color) => color && setStyle({ color })} templateColors={templateColors} />
+      <ColorPicker label="Cor do texto" size="h-7 shrink-0" color={state.color} onChange={(color) => color && setStyle({ color })} templateColors={templateColors} />
       <span className="mx-0.5 h-5 w-px bg-ink-200" />
       <button type="button" title="Negrito (Ctrl+B)" className={btn(state.bold)} disabled={!state.bold && !has(true, state.italic)} onClick={() => setStyle({ bold: !state.bold })}>
         B
@@ -180,16 +245,15 @@ export function ElementFormatBar({
   templateColors,
   left,
   top,
+  bottom,
   onChange,
 }: {
   content: TextContent;
   doc: TemplateDocument;
   templateColors: string[];
-  left: number;
-  top: number;
   /** Commits a whole-text change (`key` coalesces bursts, like the panel's). */
   onChange: (fn: (content: TextContent) => TextContent, key?: string) => void;
-}) {
+} & BarBox) {
   const { style } = content;
   const state: BarState = {
     family: style.fontFamily,
@@ -206,7 +270,7 @@ export function ElementFormatBar({
     setAlign: (align) => onChange((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({ ...p, align })) })),
     insertVariable: (name) => onChange((c) => appendVariable(c, name)),
   };
-  return <FormatBarView state={state} actions={actions} doc={doc} templateColors={templateColors} left={left} top={top} />;
+  return <FormatBarView state={state} actions={actions} doc={doc} templateColors={templateColors} left={left} top={top} bottom={bottom} />;
 }
 
 // ---------------------------------------------------------------------
@@ -220,6 +284,7 @@ export function EditorFormatBar({
   templateColors,
   left,
   top,
+  bottom,
   applyToSelection,
 }: {
   editor: Editor;
@@ -227,10 +292,8 @@ export function EditorFormatBar({
   base: TextContent;
   doc: TemplateDocument;
   templateColors: string[];
-  left: number;
-  top: number;
   applyToSelection: (patch: Partial<TextStyle>) => void;
-}) {
+} & BarBox) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }): BarState => {
@@ -271,7 +334,7 @@ export function EditorFormatBar({
     insertVariable: (name) => editor.chain().focus().insertContent({ type: "variable", attrs: { name } }).run(),
     refocus: () => editor.commands.focus(),
   };
-  return <FormatBarView state={state} actions={actions} doc={doc} templateColors={templateColors} left={left} top={top} />;
+  return <FormatBarView state={state} actions={actions} doc={doc} templateColors={templateColors} left={left} top={top} bottom={bottom} />;
 }
 
 export function AlignIcon({ align }: { align: "left" | "center" | "right" | "justify" }) {

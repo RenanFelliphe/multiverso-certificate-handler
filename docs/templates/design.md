@@ -512,6 +512,24 @@ audit log.
   recentes, "cores deste template" e conta-gotas (copia a cor de qualquer
   ponto da tela, como um elemento já existente; API `EyeDropper` do
   navegador — Chrome/Edge; o botão some onde ela não existe).
+- **Painéis flutuantes** (seletor de cor, menu de variáveis, alinhamento/
+  recuo/espaçamento do parágrafo, Aa, menus dos logos): abrem **por cima
+  de tudo**, junto ao botão — embaixo, ou em cima quando há mais espaço
+  lá —, sempre dentro da janela (mais altos que o espaço, rolam). Nunca
+  ficam cortados pela coluna ou pela área da página. Os do painel
+  **Editor** (cor, Aa, alinhamento, recuo, espaçamento) abrem **ao lado da
+  coluna**, sobre a página, na altura do botão (sobem só o necessário para
+  caber), para não cobrir os campos do painel. Acompanham o botão
+  quando a coluna rola e fecham quando ele sai de vista, com um clique
+  fora ou com Esc (que fecha só o painel: o modal embaixo, ou o texto em
+  edição, continuam).
+- **Barra sobre o texto:** fica na parte visível da área da página: em
+  cima do texto, ou embaixo quando não cabe em cima (presa no alto, se
+  não couber em nenhum dos dois); desliza para o lado em vez de sair da
+  área e quebra em duas linhas quando a área é mais estreita que ela.
+- **Modais:** centralizados; mais altos que a janela, rolam inteiros (o
+  topo nunca fica de fora). Um modal aberto sobre outro: Esc fecha só o de
+  cima.
 
 ### Atalhos
 | Ação | Atalho |
