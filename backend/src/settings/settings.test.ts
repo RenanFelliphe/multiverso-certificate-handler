@@ -84,8 +84,8 @@ describe('configurações', () => {
       const promoted = await t.call(`/api/users/${id}`, { method: 'PATCH', token: owner, json: { role: 'owner' } });
       assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
       assert.equal(promoted.body.user.role, 'owner');
-      // Owner without 2FA: the API now asks for it.
-      assert.equal((await t.call('/api/lists', { token })).body.code, 'mfa_enroll_required');
+      // 2FA is optional for owners too: the new owner already gets in with the password.
+      assert.equal((await t.call('/api/lists', { token })).status, 200);
       await t.call(`/api/users/${id}`, { method: 'PATCH', token: owner, json: { role: 'admin' } });
 
       const off = await t.call(`/api/users/${id}`, { method: 'PATCH', token: owner, json: { active: false } });

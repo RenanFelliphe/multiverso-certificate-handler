@@ -51,7 +51,7 @@ describe('login na API', () => {
     assert.equal(me.status, 200);
     assert.equal(me.body.name, 'Pessoa Admin');
     assert.equal(me.body.role, 'admin');
-    assert.deepEqual(me.body.mfa, { enrolled: false, required: false, pending: null });
+    assert.deepEqual(me.body.mfa, { enrolled: false, pending: null });
   });
 
   it('admin com 2FA ativado precisa da segunda etapa (aal2)', async () => {
@@ -63,15 +63,18 @@ describe('login na API', () => {
     assert.equal((await t.call('/api/config', { token: aal2 })).status, 200);
   });
 
-  it('owner sem 2FA cadastrado é barrado, mas /api/me responde o que falta', async () => {
+  it('owner sem 2FA (desligada por ele) entra só com a senha', async () => {
     const token = t.login(owner);
+    assert.equal((await t.call('/api/config', { token })).status, 200);
+    const me = await t.call('/api/me', { token });
+    assert.deepEqual(me.body.mfa, { enrolled: false, pending: null });
+  });
+
+  it('owner com 2FA ligada precisa da segunda etapa', async () => {
+    const token = t.login(owner, { hasVerifiedFactor: true, aal: 'aal1' });
     const res = await t.call('/api/config', { token });
     assert.equal(res.status, 403);
-    assert.equal(res.body.code, 'mfa_enroll_required');
-    const me = await t.call('/api/me', { token });
-    assert.equal(me.status, 200);
-    assert.equal(me.body.mfa.pending, 'mfa_enroll_required');
-    assert.equal(me.body.mfa.required, true);
+    assert.equal(res.body.code, 'mfa_required');
   });
 
   it('owner com 2FA em aal2 passa', async () => {
@@ -101,13 +104,13 @@ describe('login na API', () => {
 });
 
 describe('requireRole', () => {
-  const user = (role: 'owner' | 'admin', aal: 'aal1' | 'aal2'): AuthUser => ({
+  const user = (role: 'owner' | 'admin', aal: 'aal1' | 'aal2', mfaEnrolled = true): AuthUser => ({
     id: 'u',
     email: null,
     name: 'U',
     role,
     aal,
-    mfaEnrolled: aal === 'aal2',
+    mfaEnrolled,
     mfaPending: null,
   });
 
@@ -133,12 +136,16 @@ describe('requireRole', () => {
     assert.deepEqual(await hit(user('admin', 'aal2')), { status: 403, code: 'forbidden' });
   });
 
-  it('owner sem a segunda etapa → 403', async () => {
+  it('owner com 2FA ligada, sem a segunda etapa → 403', async () => {
     assert.deepEqual(await hit(user('owner', 'aal1')), { status: 403, code: 'mfa_required' });
   });
 
   it('owner em aal2 → passa', async () => {
     assert.equal((await hit(user('owner', 'aal2'))).status, 200);
+  });
+
+  it('owner com 2FA desligada → passa só com a senha', async () => {
+    assert.equal((await hit(user('owner', 'aal1', false))).status, 200);
   });
 });
 

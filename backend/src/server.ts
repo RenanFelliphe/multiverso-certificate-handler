@@ -170,7 +170,7 @@ function meView(user: AuthUser) {
     name: user.name,
     role: user.role,
     aal: user.aal,
-    mfa: { enrolled: user.mfaEnrolled, required: user.role === 'owner', pending: user.mfaPending },
+    mfa: { enrolled: user.mfaEnrolled, pending: user.mfaPending },
   };
 }
 

@@ -1,6 +1,6 @@
 // settings/routes.ts
 // Configurações (owner, M12 — plan B9). Mounted after requireAuth; every
-// route also goes through requireRole('owner') (owner with 2FA, aal2).
+// route also goes through requireRole('owner') (with 2FA on, after the second step).
 //
 //   GET   /api/users                          users, with level, status, 2FA and last access
 //   POST  /api/users { name, email, role? }   invite (Supabase sends the e-mail)

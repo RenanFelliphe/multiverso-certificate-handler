@@ -6,11 +6,10 @@
 //     → profile loaded from public.profiles (inactive → 403, checked on
 //       every request, so deactivating a user cuts access at once)
 //     → session older than SESSION_MAX_HOURS since the login → 401
-//     → two-step verification (TOTP):
-//         · user with a verified factor must be at aal2;
-//         · owner must have a factor (mandatory 2FA).
-//       The answer carries a `code` so the front knows where to send the
-//       user ("mfa_required" → /login/2fa, "mfa_enroll_required" → enroll).
+//     → two-step verification (TOTP), optional for every level and turned
+//       on or off by each user in Configurações › Conta: a user with a
+//       verified factor must be at aal2. The answer carries a `code` so the
+//       front knows where to send the user ("mfa_required" → /login/2fa).
 //
 // `requireRole('owner')` guards the critical routes.
 
@@ -56,7 +55,7 @@ export interface AuthUser {
   aal: Aal;
   mfaEnrolled: boolean;
   /** Why the user can't use the system yet (2FA pending), or null. */
-  mfaPending: 'mfa_required' | 'mfa_enroll_required' | null;
+  mfaPending: 'mfa_required' | null;
 }
 
 declare global {
@@ -143,16 +142,16 @@ function bearerToken(req: Request): string | null {
   return match ? match[1] : null;
 }
 
-export function mfaPendingReason(role: Role, token: VerifiedToken): AuthUser['mfaPending'] {
-  if (token.hasVerifiedFactor && token.aal !== 'aal2') return 'mfa_required';
-  if (role === 'owner' && !token.hasVerifiedFactor) return 'mfa_enroll_required';
-  return null;
+export function mfaPendingReason(token: VerifiedToken): AuthUser['mfaPending'] {
+  return token.hasVerifiedFactor && token.aal !== 'aal2' ? 'mfa_required' : null;
 }
 
 const MFA_MESSAGES = {
   mfa_required: 'confirme o código do aplicativo autenticador para continuar',
-  mfa_enroll_required: 'o owner precisa ativar a verificação em duas etapas antes de usar o sistema',
 } as const;
+
+/** A user with 2FA on must have done the second step in this session. */
+const missingSecondStep = (user: AuthUser) => user.mfaEnrolled && user.aal !== 'aal2';
 
 /**
  * Authenticates the request and sets `req.user`. With `allowPendingMfa`
@@ -184,7 +183,7 @@ export function requireAuth(options: AuthOptions, { allowPendingMfa = false } = 
       if (!profile) throw new UserError('usuário sem perfil no sistema — fale com o owner', 403, 'no_profile');
       if (!profile.active) throw new UserError('usuário desativado — fale com o owner', 403, 'inactive');
 
-      const mfaPending = mfaPendingReason(profile.role, verified);
+      const mfaPending = mfaPendingReason(verified);
       req.user = {
         id: profile.id,
         email: verified.email,
@@ -202,13 +201,13 @@ export function requireAuth(options: AuthOptions, { allowPendingMfa = false } = 
   };
 }
 
-/** Only `role` (after requireAuth). Owner actions also need the 2FA step (aal2). */
+/** Only `role` (after requireAuth). With 2FA on, owner actions also need the second step (aal2). */
 export function requireRole(role: Role) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const user = req.user;
     if (!user) return next(new UserError('faça login para continuar', 401, 'unauthenticated'));
     if (user.role !== role) return next(new UserError('você não tem permissão para esta ação', 403, 'forbidden'));
-    if (role === 'owner' && user.aal !== 'aal2') {
+    if (role === 'owner' && missingSecondStep(user)) {
       return next(new UserError(MFA_MESSAGES.mfa_required, 403, 'mfa_required'));
     }
     next();
@@ -218,7 +217,7 @@ export function requireRole(role: Role) {
 /** Same check as requireRole('owner'), for rules that depend on the item (e.g. a signed certificate). */
 export function assertOwner(user: AuthUser, message = 'só o owner pode fazer isso'): void {
   if (user.role !== 'owner') throw new UserError(message, 403, 'forbidden');
-  if (user.aal !== 'aal2') throw new UserError(MFA_MESSAGES.mfa_required, 403, 'mfa_required');
+  if (missingSecondStep(user)) throw new UserError(MFA_MESSAGES.mfa_required, 403, 'mfa_required');
 }
 
 /** Lets through only the user who owns the item, or an owner. */

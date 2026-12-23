@@ -89,9 +89,11 @@ fluxo para testar.
   convidados pelo owner.
 - **Senha:** mínimo 10 caracteres; bloqueio de senhas vazadas (opção
   do Supabase).
-- **Duas etapas (2FA, app autenticador/TOTP):** **obrigatório para o
-  owner**; opcional para admin. A API recusa ações de owner de uma sessão
-  sem a segunda etapa (`aal2`).
+- **Duas etapas (2FA, app autenticador/TOTP):** **opcional para todos os
+  níveis**, ligada e desligada por cada um em Configurações › Conta
+  (recomendada para o owner). Com a 2FA ligada, a API recusa qualquer
+  requisição — e as ações de owner — de uma sessão sem a segunda etapa
+  (`aal2`); desligada, a conta entra e age só com a senha.
 - **Sessão:** expira após 12 h; inatividade de 2 h pede login de novo.
 - **Tentativas:** limite de tentativas de login (Supabase) e limite de
   requisições por usuário na API.
@@ -117,4 +119,4 @@ Pontos de atenção registrados para quando voltarem:
 |---|---|---|
 | Partes disparadas pelo navegador em sequência | fila de trabalhos com worker em segundo plano | sem infraestrutura extra; cada requisição curta; retomável |
 | Soft delete em alunos/cursos/edições | exclusão definitiva | reversível; histórico e certificados preservados |
-| 2FA obrigatório só para owner | obrigatório para todos | owner tem as ações críticas; admin sem fricção |
+| 2FA opcional para todos, inclusive owner (cada um liga/desliga na conta) | obrigatório para o owner (decisão anterior) | escolha do usuário; quem liga continua protegido em todas as ações |
