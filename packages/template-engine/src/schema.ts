@@ -138,6 +138,46 @@ const common = {
   locked: z.boolean().default(false),
 };
 
+/**
+ * Look of an element's box (text and group; images and four-sided
+ * polygons take only the rounding). Every field optional: absent = none,
+ * so older documents read the same.
+ * - `background` / `border`: drawn behind the content, on the box (an
+ *   automatic text box: the text's own box; an automatic group: the box
+ *   around its items) — the border centered on its edge.
+ * - `radius`: rounded corners (pt), of the background, the border and the
+ *   clip; at most half the smaller side.
+ * - `clip`: what passes the box is cut off (Recortar conteúdo; the editor offers it only on a fixed group).
+ * - `padding`: room between the box and the content (Margem interna).
+ */
+const boxLook = {
+  background: fillSchema.nullable().optional(),
+  border: strokeSchema.nullable().optional(),
+  radius: nonNegative.max(1000).optional(),
+  clip: z.boolean().optional(),
+  padding: nonNegative.max(500).optional(),
+};
+export interface BoxLook {
+  background?: Fill | null;
+  border?: Stroke | null;
+  radius?: number;
+  clip?: boolean;
+  padding?: number;
+}
+
+/**
+ * How a group sizes itself (design §9.3), as the text boxes:
+ * - `auto` (Ajustar ao conteúdo): the box always wraps its items plus the
+ *   padding — moving or resizing an item moves the box, and in the PDF it
+ *   follows the texts' real size;
+ * - `fixed` (Tamanho fixo): the box keeps its size (items may stick out,
+ *   or be cut with `clip`).
+ * A group saved before this option has no `box`: it reads as `fixed`, as
+ * groups behaved. New groups start as `auto`.
+ */
+export const groupBoxSchema = z.enum(['fixed', 'auto']);
+export type GroupBox = z.infer<typeof groupBoxSchema>;
+
 export const imageFitSchema = z.enum(['cover', 'contain', 'stretch']);
 export type ImageFit = z.infer<typeof imageFitSchema>;
 
@@ -145,6 +185,7 @@ const textElementSchema = z.object({
   ...common,
   type: z.literal('text'),
   ...textContentSchema.shape,
+  ...boxLook,
   box: textBoxSchema.default('fixed'),
   wrap: textWrapSchema.default('word'),
   /**
@@ -164,6 +205,8 @@ const imageElementSchema = z.object({
   /** Mirrored left↔right / top↔bottom inside its box (absent = no). */
   flipX: z.boolean().optional(),
   flipY: z.boolean().optional(),
+  /** Rounded corners (pt) of the box; the image is cut to them. */
+  radius: boxLook.radius,
 });
 
 const pointSchema = z.object({ x: finite, y: finite });
@@ -192,6 +235,8 @@ const polygonElementSchema = z.object({
   keepAspect: z.boolean().default(false),
   fill: fillSchema.nullable().default(null),
   stroke: strokeSchema.nullable().default(null),
+  /** Rounded corners (pt): only for four sides (a rectangle). */
+  radius: boxLook.radius,
 });
 
 const bordersSchema = z.object({
@@ -229,8 +274,9 @@ const tableElementSchema = z.object({
   style: textStyleSchema,
 });
 
-export interface GroupElement extends ElementCommon {
+export interface GroupElement extends ElementCommon, BoxLook {
   type: 'group';
+  box: GroupBox;
   children: Element[];
 }
 
@@ -272,7 +318,13 @@ export const elementSchema: z.ZodType<Element, unknown> = z.lazy(() =>
     ellipseElementSchema,
     polygonElementSchema,
     tableElementSchema,
-    z.object({ ...common, type: z.literal('group'), children: z.array(elementSchema).max(LIMITS.elementsPerPage) }),
+    z.object({
+      ...common,
+      ...boxLook,
+      type: z.literal('group'),
+      box: groupBoxSchema.default('fixed'),
+      children: z.array(elementSchema).max(LIMITS.elementsPerPage),
+    }),
   ])
 ) as z.ZodType<Element, unknown>;
 

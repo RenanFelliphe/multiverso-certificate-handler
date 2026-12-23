@@ -111,3 +111,58 @@ export function fitImage(fit: 'cover' | 'contain' | 'stretch', natural: { width:
     height: clean(height),
   };
 }
+
+/** The radius a rounded rectangle can take: at most half its smaller side. */
+export function cornerRadius(radius: number | undefined, width: number, height: number): number {
+  return clean(Math.max(0, Math.min(radius ?? 0, width / 2, height / 2)));
+}
+
+export type PathCommand =
+  | { op: 'M' | 'L'; x: number; y: number }
+  | { op: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number }
+  | { op: 'Z' };
+
+/** Bézier approximation of a quarter circle: control points at k·r. */
+const KAPPA = 0.5522847498;
+
+/**
+ * Outline of a rectangle with rounded corners (lines and cubic Béziers),
+ * clockwise from the top-left, transformed by `m` — an affine transform of
+ * a Bézier's points is exact, so a rotated clip stays a true curve.
+ */
+export function roundedRectPath(rect: Rect, radius: number, m: Matrix = IDENTITY): PathCommand[] {
+  const { x, y, width: w, height: h } = rect;
+  const r = cornerRadius(radius, w, h);
+  const p = (px: number, py: number) => apply(m, px, py).map(clean) as [number, number];
+  const to = (op: 'M' | 'L', px: number, py: number): PathCommand => {
+    const [tx, ty] = p(px, py);
+    return { op, x: tx, y: ty };
+  };
+  if (r === 0) return [to('M', x, y), to('L', x + w, y), to('L', x + w, y + h), to('L', x, y + h), { op: 'Z' }];
+  const k = r * KAPPA;
+  const curve = (c1: [number, number], c2: [number, number], end: [number, number]): PathCommand => {
+    const [x1, y1] = p(...c1);
+    const [x2, y2] = p(...c2);
+    const [ex, ey] = p(...end);
+    return { op: 'C', x1, y1, x2, y2, x: ex, y: ey };
+  };
+  return [
+    to('M', x + r, y),
+    to('L', x + w - r, y),
+    curve([x + w - r + k, y], [x + w, y + r - k], [x + w, y + r]),
+    to('L', x + w, y + h - r),
+    curve([x + w, y + h - r + k], [x + w - r + k, y + h], [x + w - r, y + h]),
+    to('L', x + r, y + h),
+    curve([x + r - k, y + h], [x, y + h - r + k], [x, y + h - r]),
+    to('L', x, y + r),
+    curve([x, y + r - k], [x + r - k, y], [x + r, y]),
+    { op: 'Z' },
+  ];
+}
+
+/** The commands as an SVG path `d`. */
+export function pathData(commands: PathCommand[]): string {
+  return commands
+    .map((c) => (c.op === 'Z' ? 'Z' : c.op === 'C' ? `C${c.x1},${c.y1} ${c.x2},${c.y2} ${c.x},${c.y}` : `${c.op}${c.x},${c.y}`))
+    .join(' ');
+}

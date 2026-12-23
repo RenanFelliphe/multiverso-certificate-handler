@@ -209,8 +209,39 @@ export function resizeBox(box: Box, handle: ResizeHandle, du: number, dv: number
   return { x: clean(cx - width / 2), y: clean(cy - height / 2), width: clean(width), height: clean(height), rotation: box.rotation };
 }
 
-/** Applies a new box to an element: lines scale their points, tables their columns and rows. */
+/**
+ * The group with a new box (same rotation), its items staying where they
+ * are on the page: groups never scale, so resizing one only moves its
+ * edges (what sticks out may be cut with `clip`).
+ */
+export function moveGroupBox(group: GroupElement, box: Omit<Box, 'rotation'>): GroupElement {
+  const next: GroupElement = { ...group, x: clean(box.x), y: clean(box.y), width: clean(box.width), height: clean(box.height) };
+  // same rotation in both: an item's local position only shifts by the
+  // difference between the two origins, taken back to the local axes
+  const [ox, oy] = apply(elementMatrix(IDENTITY, group), 0, 0);
+  const m = elementMatrix(IDENTITY, next);
+  const [a, b, c, d] = m;
+  const det = a * d - b * c || 1;
+  const vx = ox - m[4];
+  const vy = oy - m[5];
+  const dx = (d * vx - c * vy) / det;
+  const dy = (-b * vx + a * vy) / det;
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return next;
+  return { ...next, children: group.children.map((child) => ({ ...child, x: clean(child.x + dx), y: clean(child.y + dy) })) };
+}
+
+/**
+ * The group's box moved to `frame`, given in the group's own coordinates
+ * (e.g. the box around its items), the items staying on the page.
+ */
+export function reframeGroup(group: GroupElement, frame: Rect): GroupElement {
+  const [cx, cy] = apply(elementMatrix(IDENTITY, group), frame.x + frame.width / 2, frame.y + frame.height / 2);
+  return moveGroupBox(group, { x: cx - frame.width / 2, y: cy - frame.height / 2, width: frame.width, height: frame.height });
+}
+
+/** Applies a new box to an element: lines scale their points, tables their columns and rows, groups only move their edges. */
 export function applyBox(el: Element, box: Box): Element {
+  if (el.type === 'group') return { ...moveGroupBox(el, box), rotation: box.rotation };
   const next = { ...el, x: box.x, y: box.y, width: box.width, height: box.height, rotation: box.rotation } as Element;
   if (next.type === 'line') {
     const sx = el.width > 0 ? box.width / el.width : 1;
@@ -311,6 +342,8 @@ export function groupElements(page: Page, ids: string[], groupId: string, name =
     opacity: 1,
     hidden: false,
     locked: false,
+    // a new group wraps its items (moving one moves the box)
+    box: 'auto',
     children: members.map((el) => ({ ...el, x: clean(el.x - box.x), y: clean(el.y - box.y) })),
   };
   const topIndex = Math.max(...siblings.map((el, i) => (picked.has(el.id) ? i : -1)));
@@ -487,6 +520,186 @@ export function distributeElements(page: Page, ids: string[], axis: 'horizontal'
     cursor += size(item.box) + gap;
   }
   return { page: result, ignored };
+}
+
+// ---------------------------------------------------------------------
+// Inside a group: alignment and spacing of its items (the group editor).
+// Everything in the group's own coordinates, so a rotated group works the
+// same; items use their rotated box. Locked or hidden items stay put.
+// ---------------------------------------------------------------------
+
+export type StackAxis = 'horizontal' | 'vertical';
+
+/** The group's area for its items: the box minus the padding. */
+export function groupContentBox(group: GroupElement): Rect {
+  const p = Math.min(group.padding ?? 0, group.width / 2, group.height / 2);
+  return { x: p, y: p, width: group.width - 2 * p, height: group.height - 2 * p };
+}
+
+interface ChildBox {
+  el: Element;
+  box: Rect;
+}
+
+const childBoxes = (group: GroupElement): ChildBox[] =>
+  group.children
+    .filter((el) => !el.hidden)
+    .map((el) => ({ el, box: boundingBox(elementMatrix(IDENTITY, el), { x: 0, y: 0, width: el.width, height: el.height }) }));
+
+/** Moves items of the group (by id) by local vectors. */
+function shiftChildren(page: Page, groupId: string, moves: Map<string, [number, number]>): Page {
+  if (moves.size === 0) return page;
+  return updateElements(page, [groupId], (g) => ({
+    ...(g as GroupElement),
+    children: (g as GroupElement).children.map((el) => {
+      const move = moves.get(el.id);
+      return move ? { ...el, x: clean(el.x + move[0]), y: clean(el.y + move[1]) } : el;
+    }),
+  }));
+}
+
+function groupAt(page: Page, groupId: string): GroupElement | null {
+  const found = locate(page.elements, groupId);
+  return found && found.element.type === 'group' && !found.element.locked && !found.parents.some((g) => g.locked) ? found.element : null;
+}
+
+/**
+ * Aligns the items of a group to its area (the box minus the padding):
+ * left puts every item at the left edge, hcenter centers each one, etc.
+ * In a group that wraps its items, that is the same as aligning them to
+ * each other.
+ */
+export function alignChildren(page: Page, groupId: string, mode: AlignMode): { page: Page; ignored: number } {
+  const group = groupAt(page, groupId);
+  if (!group) return { page, ignored: 0 };
+  const items = childBoxes(group);
+  // a group that wraps its items: the box around them (the stored box may lag behind)
+  const ref = group.box === 'auto' ? unionRects(items.map((i) => i.box)) ?? groupContentBox(group) : groupContentBox(group);
+  const moves = new Map<string, [number, number]>();
+  let ignored = 0;
+  for (const { el, box } of items) {
+    if (el.locked) {
+      ignored += 1;
+      continue;
+    }
+    let dx = 0;
+    let dy = 0;
+    if (mode === 'left') dx = ref.x - box.x;
+    if (mode === 'hcenter') dx = ref.x + ref.width / 2 - (box.x + box.width / 2);
+    if (mode === 'right') dx = ref.x + ref.width - (box.x + box.width);
+    if (mode === 'top') dy = ref.y - box.y;
+    if (mode === 'vcenter') dy = ref.y + ref.height / 2 - (box.y + box.height / 2);
+    if (mode === 'bottom') dy = ref.y + ref.height - (box.y + box.height);
+    if (dx || dy) moves.set(el.id, [dx, dy]);
+  }
+  return { page: shiftChildren(page, groupId, moves), ignored };
+}
+
+const axisStart = (axis: StackAxis, r: Rect) => (axis === 'horizontal' ? r.x : r.y);
+const axisSize = (axis: StackAxis, r: Rect) => (axis === 'horizontal' ? r.width : r.height);
+
+export type Spacing = { axis: StackAxis; gap: number | null };
+
+/**
+ * How boxes are spaced: side by side (horizontal) or stacked (vertical)
+ * without overlapping, and the gap between them when it is the same
+ * everywhere (null = different gaps). Null when they overlap on both axes
+ * (or there are fewer than two).
+ */
+function boxesSpacing(boxes: Rect[]): Spacing | null {
+  if (boxes.length < 2) return null;
+  const options = (['horizontal', 'vertical'] as const).flatMap((axis) => {
+    const sorted = [...boxes].sort((a, b) => axisStart(axis, a) - axisStart(axis, b));
+    const gaps = sorted.slice(1).map((box, i) => axisStart(axis, box) - (axisStart(axis, sorted[i]) + axisSize(axis, sorted[i])));
+    if (gaps.some((g) => g < -0.05)) return [];
+    const even = gaps.every((g) => Math.abs(g - gaps[0]) < 0.05);
+    return [{ axis, gap: even ? clean(Math.round(gaps[0] * 100) / 100) : null }];
+  });
+  // free on both axes (a diagonal): the one with even gaps, else horizontal
+  return options.find((o) => o.gap !== null) ?? options[0] ?? null;
+}
+
+/**
+ * The moves that line items up one after the other along `axis`, in their
+ * current order on that axis, `gap` points apart (negative overlaps),
+ * starting where the first one is. The other axis is kept.
+ */
+function stackMoves(items: { id: string; box: Rect }[], axis: StackAxis, gap: number): Map<string, [number, number]> {
+  const sorted = [...items].sort((a, b) => axisStart(axis, a.box) - axisStart(axis, b.box));
+  const moves = new Map<string, [number, number]>();
+  if (sorted.length === 0) return moves;
+  let cursor = axisStart(axis, sorted[0].box);
+  for (const { id, box } of sorted) {
+    const delta = cursor - axisStart(axis, box);
+    if (Math.abs(delta) > 1e-9) moves.set(id, axis === 'horizontal' ? [delta, 0] : [0, delta]);
+    cursor += axisSize(axis, box) + gap;
+  }
+  return moves;
+}
+
+/** The gap that spreads items evenly along `axis` (the first and last stay); null with fewer than 3. */
+function evenGap(boxes: Rect[], axis: StackAxis): number | null {
+  if (boxes.length < 3) return null;
+  const sorted = [...boxes].sort((a, b) => axisStart(axis, a) - axisStart(axis, b));
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const span = axisStart(axis, last) + axisSize(axis, last) - axisStart(axis, first);
+  return (span - sum(sorted.map((b) => axisSize(axis, b)))) / (sorted.length - 1);
+}
+
+/** How the items of a group are spaced (see boxesSpacing). */
+export function childrenSpacing(group: GroupElement): Spacing | null {
+  return boxesSpacing(childBoxes(group).map((i) => i.box));
+}
+
+/** Lines up the items of a group along `axis`, `gap` points apart (see stackMoves). */
+export function stackChildren(page: Page, groupId: string, axis: StackAxis, gap: number): { page: Page; ignored: number } {
+  const group = groupAt(page, groupId);
+  if (!group) return { page, ignored: 0 };
+  const all = childBoxes(group);
+  const items = all.filter((i) => !i.el.locked).map((i) => ({ id: i.el.id, box: i.box }));
+  return { page: shiftChildren(page, groupId, stackMoves(items, axis, gap)), ignored: all.length - items.length };
+}
+
+/** Equal gaps between the items of a group along `axis`: the first and last stay. */
+export function distributeChildren(page: Page, groupId: string, axis: StackAxis): { page: Page; ignored: number } {
+  const group = groupAt(page, groupId);
+  if (!group) return { page, ignored: 0 };
+  const gap = evenGap(
+    childBoxes(group)
+      .filter((i) => !i.el.locked)
+      .map((i) => i.box),
+    axis
+  );
+  return gap === null ? { page, ignored: 0 } : stackChildren(page, groupId, axis, gap);
+}
+
+// ---------------------------------------------------------------------
+// Several selected items, not grouped: the same spacing as inside a group,
+// on the page (their rotated boxes, the groups they are in included).
+// Hidden items are left out; locked ones stay put (`ignored`).
+// ---------------------------------------------------------------------
+
+function selectedBoxes(page: Page, ids: string[]): { id: string; box: Rect; locked: boolean }[] {
+  return ids.flatMap((id) => {
+    const found = locate(page.elements, id);
+    const box = found && !found.element.hidden ? pageBounds(page, id) : null;
+    return box ? [{ id, box, locked: isLocked(page, id) }] : [];
+  });
+}
+
+/** How the selected items are spaced (see boxesSpacing). */
+export function elementsSpacing(page: Page, ids: string[]): Spacing | null {
+  return boxesSpacing(selectedBoxes(page, ids).map((i) => i.box));
+}
+
+/** Lines up the selected items along `axis`, `gap` points apart, without grouping them (see stackMoves). */
+export function stackElements(page: Page, ids: string[], axis: StackAxis, gap: number): { page: Page; ignored: number } {
+  const all = selectedBoxes(page, ids);
+  const items = all.filter((i) => !i.locked);
+  let result = page;
+  for (const [id, [dx, dy]] of stackMoves(items, axis, gap)) result = moveElements(result, [id], dx, dy).page;
+  return { page: result, ignored: all.length - items.length };
 }
 
 // ---------------------------------------------------------------------
@@ -713,6 +926,10 @@ export function documentColors(doc: TemplateDocument): string[] {
   for (const page of doc.pages) {
     mapElements(page.elements, (el) => {
       if (el.type === 'text') addContent(el);
+      if (el.type === 'text' || el.type === 'group') {
+        if (el.background) colors.add(el.background.color);
+        if (el.border) colors.add(el.border.color);
+      }
       if (el.type === 'line') colors.add(el.stroke.color);
       if (el.type === 'ellipse' || el.type === 'polygon') {
         if (el.fill) colors.add(el.fill.color);

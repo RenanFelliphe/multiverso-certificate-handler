@@ -9,8 +9,8 @@
 // Opacity is applied to fill and stroke separately (as the PDF painter
 // does), not to a group.
 
-import { useId, type ReactNode } from "react";
-import type { DrawOp, Fill, Matrix, PageLayout, Stroke } from "@certificados/template-engine";
+import { Fragment, useId, type ReactNode } from "react";
+import { pathData, roundedRectPath, type ClipShape, type DrawOp, type Fill, type Matrix, type PageLayout, type Stroke } from "@certificados/template-engine";
 import { resources } from "./resources";
 import { useResourcesVersion } from "./useLayout";
 
@@ -64,7 +64,7 @@ function Op({ op, clipId }: { op: DrawOp; clipId: string }): ReactNode {
         />
       );
     case "rect":
-      return <rect transform={m(op.matrix)} x={op.x} y={op.y} width={op.width} height={op.height} {...paint(op.fill, op.stroke, op.opacity)} />;
+      return <rect transform={m(op.matrix)} x={op.x} y={op.y} width={op.width} height={op.height} rx={op.radius} ry={op.radius} {...paint(op.fill, op.stroke, op.opacity)} />;
     case "ellipse":
       return <ellipse transform={m(op.matrix)} cx={op.cx} cy={op.cy} rx={op.rx} ry={op.ry} {...paint(op.fill, op.stroke, op.opacity)} />;
     case "polygon":
@@ -101,16 +101,44 @@ function Op({ op, clipId }: { op: DrawOp; clipId: string }): ReactNode {
   }
 }
 
+/**
+ * The clipping areas of the page (Recortar conteúdo, rounded images), each
+ * defined once: many operations share one (every line of a clipped text).
+ */
+function clipAreas(layout: PageLayout): Map<string, { key: string; clip: ClipShape }> {
+  const areas = new Map<string, { key: string; clip: ClipShape }>();
+  for (const op of layout.ops) for (const clip of op.clips ?? []) if (!areas.has(clip.id)) areas.set(clip.id, { key: `k${areas.size}`, clip });
+  return areas;
+}
+
 /** The page drawn in its own units (points); the caller sizes the <svg>. */
 export function PageDrawing({ layout, hidden }: { layout: PageLayout; hidden?: string | null }) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
   useResourcesVersion();
   const prefix = useId().replace(/:/g, "");
+  const areas = clipAreas(layout);
   return (
     <>
       <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" />
-      {layout.ops.map((op, i) => (op.elementId === hidden ? null : <Op key={i} op={op} clipId={`${prefix}c${i}`} />))}
+      {areas.size > 0 && (
+        <defs>
+          {[...areas.values()].map(({ key, clip }) => (
+            <clipPath key={key} id={`${prefix}${key}`} clipPathUnits="userSpaceOnUse">
+              <path d={pathData(roundedRectPath(clip, clip.radius, clip.matrix))} />
+            </clipPath>
+          ))}
+        </defs>
+      )}
+      {layout.ops.map((op, i) => {
+        if (op.elementId === hidden) return null;
+        // nested: each box around (group, text, rounded image) cuts what is inside it
+        const drawn = (op.clips ?? []).reduceRight<ReactNode>(
+          (inner, clip) => <g clipPath={`url(#${prefix}${areas.get(clip.id)!.key})`}>{inner}</g>,
+          <Op op={op} clipId={`${prefix}c${i}`} />
+        );
+        return <Fragment key={i}>{drawn}</Fragment>;
+      })}
     </>
   );
 }

@@ -15,9 +15,13 @@ import {
   LineCapStyle,
   PDFDocument,
   PDFPage,
+  appendBezierCurve,
   clip,
+  closePath,
   concatTransformationMatrix,
   endPath,
+  lineTo,
+  moveTo,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
@@ -28,7 +32,18 @@ import {
   type PDFImage,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { fontKey, multiply, type DrawOp, type Matrix, type PageLayout, type Stroke } from '@certificados/template-engine';
+import {
+  fontKey,
+  multiply,
+  pathData,
+  roundedRectPath,
+  type ClipShape,
+  type DrawOp,
+  type Matrix,
+  type PageLayout,
+  type PathCommand,
+  type Stroke,
+} from '@certificados/template-engine';
 import type { TemplateResources } from './resources';
 
 function hexColor(hex: string): Color {
@@ -91,7 +106,37 @@ export class PdfEmbeds {
   }
 }
 
+/** Path operators (already in PDF page space). */
+function pathOperators(commands: PathCommand[]) {
+  return commands.map((c) =>
+    c.op === 'M' ? moveTo(c.x, c.y) : c.op === 'L' ? lineTo(c.x, c.y) : c.op === 'C' ? appendBezierCurve(c.x1, c.y1, c.x2, c.y2, c.x, c.y) : closePath()
+  );
+}
+
+/**
+ * The clipping areas around an operation (Recortar conteúdo, rounded
+ * images): each one's outline taken to PDF page space (an affine transform
+ * of a Bézier is exact) and intersected, inside a `q … Q` the caller closes.
+ */
+function enterClips(page: PDFPage, clips: ClipShape[], pageHeight: number): void {
+  page.pushOperators(pushGraphicsState());
+  for (const area of clips) {
+    const m: Matrix = multiply([1, 0, 0, -1, 0, pageHeight], area.matrix);
+    page.pushOperators(...pathOperators(roundedRectPath(area, area.radius, m)), clip(), endPath());
+  }
+}
+
 async function drawOp(page: PDFPage, op: DrawOp, pageHeight: number, embeds: PdfEmbeds): Promise<void> {
+  if (op.clips?.length) {
+    enterClips(page, op.clips, pageHeight);
+    await drawShape(page, op, pageHeight, embeds);
+    page.pushOperators(popGraphicsState());
+    return;
+  }
+  await drawShape(page, op, pageHeight, embeds);
+}
+
+async function drawShape(page: PDFPage, op: DrawOp, pageHeight: number, embeds: PdfEmbeds): Promise<void> {
   const m: Matrix = multiply([1, 0, 0, -1, 0, pageHeight], op.matrix);
   const enter = () => page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...m));
   const leave = () => page.pushOperators(popGraphicsState());
@@ -123,6 +168,25 @@ async function drawOp(page: PDFPage, op: DrawOp, pageHeight: number, embeds: Pdf
       return;
     case 'rect':
       enter();
+      if (op.radius) {
+        // rounded: drawSvgPath flips y itself (SVG is y-down), so feed it -y (as the polygons)
+        const outline = roundedRectPath({ x: op.x, y: op.y, width: op.width, height: op.height }, op.radius, [1, 0, 0, -1, 0, 0]);
+        page.drawSvgPath(pathData(outline), {
+          x: 0,
+          y: 0,
+          ...(op.fill ? { color: hexColor(op.fill.color), opacity: op.opacity * op.fill.opacity } : {}),
+          ...(op.stroke
+            ? {
+                borderColor: hexColor(op.stroke.color),
+                borderWidth: op.stroke.width,
+                borderOpacity: op.opacity * op.stroke.opacity,
+                borderDashArray: dashOf(op.stroke),
+              }
+            : {}),
+        });
+        leave();
+        return;
+      }
       page.drawRectangle({
         x: op.x,
         y: op.y,

@@ -11,12 +11,33 @@ import type { FontRef } from './fonts';
 import type { Matrix, Rect } from './geometry';
 import type { Fill, Stroke } from './schema';
 
+/**
+ * A clipping area: the rectangle (x, y, width, height), with rounded
+ * corners, in the local space of `matrix`. `id` is the element that clips
+ * (several operations share one area: a painter may define it once).
+ */
+export interface ClipShape {
+  id: string;
+  matrix: Matrix;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
 interface OpBase {
   /** Element that produced the operation ("background" for the page background). */
   elementId: string;
   matrix: Matrix;
   /** Combined opacity (element × parent groups). */
   opacity: number;
+  /**
+   * Areas the operation is cut to (Recortar conteúdo of the groups around it,
+   * of its text box, the rounded corners of an image), outermost first;
+   * absent = none.
+   */
+  clips?: ClipShape[];
 }
 
 export interface TextOp extends OpBase {
@@ -44,6 +65,8 @@ export interface RectOp extends OpBase {
   y: number;
   width: number;
   height: number;
+  /** Rounded corners (already limited to half the smaller side); absent = square. */
+  radius?: number;
   fill: Fill | null;
   stroke: Stroke | null;
 }

@@ -16,5 +16,15 @@ export * from './drawList';
 export { layoutText, firstBaselineOffset, lineBox, type TextBoxOptions, type TextContext, type TextIssue, type TextLayout } from './text';
 export { layoutTable, type TableLayout } from './table';
 export * from './editing';
-export { layoutDocument, assetsUsed, fitTextFrame, fitTextBoxes, type AssetInfo, type LayoutOptions } from './layout';
+export {
+  layoutDocument,
+  assetsUsed,
+  fitTextFrame,
+  fitTextBoxes,
+  groupFrame,
+  layoutTextElement,
+  wrapContent,
+  type AssetInfo,
+  type LayoutOptions,
+} from './layout';
 export { cleanName, courseKey, formatPersonName, nameKey } from './names';
