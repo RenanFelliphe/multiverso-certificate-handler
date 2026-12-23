@@ -6,6 +6,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { Alert, Button, Card, LoadingBlock, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth, useMe } from "@/lib/auth";
 import { LIST_KINDS, createListItem, getLists, updateListItem, type ListItem, type ListKind, type Lists } from "@/lib/catalog";
@@ -15,11 +16,12 @@ export default function ListsPage() {
     <RequireAuth>
       <AppShell>
         <PageHeader
-          crumbs={[{ href: "/configuracoes/listas", label: "Configurações" }]}
+          crumbs={[{ href: "/configuracoes", label: "Configurações" }]}
           title="Listas"
           description="Valores que agrupam os cursos nos dashboards. Nomes iguais sem diferenciar acento e maiúscula não se repetem; itens em uso não são apagados, só desativados."
         />
         <PageBody>
+          <SettingsTabs />
           <OwnerOnly />
         </PageBody>
       </AppShell>

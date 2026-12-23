@@ -26,7 +26,7 @@ export default function LoginPage() {
   // Already logged in (or halfway, at the 2FA step): leave this screen.
   useEffect(() => {
     if (state.status === "ready") router.replace("/");
-    else if (state.status === "mfa_challenge" || state.status === "mfa_enroll") router.replace(routeFor(state)!);
+    else if (state.status === "mfa_challenge") router.replace(routeFor(state)!);
   }, [state, router]);
 
   const submit = async (e: FormEvent) => {

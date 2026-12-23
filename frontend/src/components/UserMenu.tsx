@@ -1,7 +1,8 @@
 "use client";
 
 // The logged-in user, at the right of the header: avatar, name and level;
-// a click opens "Minha conta" and "Sair".
+// a click opens "Configurações" (account, and system settings for the
+// owner) and "Sair".
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -78,11 +79,15 @@ export function UserMenu() {
             <p className="mt-1 text-[11px] font-semibold tracking-wider text-brand-600 uppercase">{role}</p>
           </div>
           <div className="pt-1.5">
-            <Link role="menuitem" href="/conta" onClick={() => setOpen(false)} className={itemClass}>
+            <Link role="menuitem" href="/configuracoes" onClick={() => setOpen(false)} className={itemClass}>
               <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-ink-400" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M20 21v-1a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v1M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M10.3 4.3c.4-1.7 3-1.7 3.4 0a1.7 1.7 0 0 0 2.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 0 0 1 2.5c1.8.5 1.8 3 0 3.4a1.7 1.7 0 0 0-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 0 0-2.6 1c-.4 1.8-3 1.8-3.4 0a1.7 1.7 0 0 0-2.5-1c-1.6.9-3.3-.9-2.4-2.4a1.7 1.7 0 0 0-1.1-2.6c-1.7-.4-1.7-3 0-3.4a1.7 1.7 0 0 0 1.1-2.5c-.9-1.6.8-3.3 2.4-2.4a1.7 1.7 0 0 0 2.5-1.1ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                />
               </svg>
-              Minha conta
+              Configurações
             </Link>
             <button role="menuitem" type="button" onClick={() => void signOut()} className={itemClass}>
               <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-ink-400" fill="none" stroke="currentColor" strokeWidth={1.8}>

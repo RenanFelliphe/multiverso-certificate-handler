@@ -9,6 +9,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { Pager } from "@/components/CertificateTable";
 import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth, useMe } from "@/lib/auth";
@@ -28,11 +29,12 @@ export default function DeletedPage() {
     <RequireAuth>
       <AppShell>
         <PageHeader
-          crumbs={[{ href: "/configuracoes/excluidos", label: "Configurações" }]}
+          crumbs={[{ href: "/configuracoes", label: "Configurações" }]}
           title="Itens excluídos"
           description="Alunos, cursos e edições excluídos somem das listas, da busca, dos dashboards e das importações, e seus certificados ficam ocultos. Restaurar devolve tudo como estava."
         />
         <PageBody>
+          <SettingsTabs />
           <OwnerOnly />
         </PageBody>
       </AppShell>

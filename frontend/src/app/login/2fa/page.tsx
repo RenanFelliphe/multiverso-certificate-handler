@@ -1,11 +1,11 @@
 "use client";
 
-// Second step of the login: type the authenticator code, or — for an
-// owner without 2FA — enroll the app first (mandatory for owners).
+// Second step of the login, for accounts with two-step verification on:
+// type the authenticator code (turned on/off in Configurações › Conta).
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AuthShell, TotpChallenge, TotpEnroll } from "@/components/auth";
+import { AuthShell, TotpChallenge } from "@/components/auth";
 import { Spinner } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 
@@ -27,18 +27,6 @@ export default function TwoFactorPage() {
       Sair e entrar com outra conta
     </button>
   );
-
-  if (state.status === "mfa_enroll") {
-    return (
-      <AuthShell
-        title="Ative a verificação em duas etapas"
-        subtitle="Para o nível owner ela é obrigatória: além da senha, cada login pede um código do aplicativo autenticador do seu celular."
-      >
-        <TotpEnroll onDone={() => void refresh()} />
-        {leave}
-      </AuthShell>
-    );
-  }
 
   if (state.status === "mfa_challenge") {
     return (

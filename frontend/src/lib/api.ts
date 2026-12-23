@@ -71,7 +71,7 @@ export interface Me {
   name: string;
   role: "owner" | "admin";
   aal: "aal1" | "aal2";
-  mfa: { enrolled: boolean; required: boolean; pending: "mfa_required" | "mfa_enroll_required" | null };
+  mfa: { enrolled: boolean; pending: "mfa_required" | null };
 }
 
 export type GenerateFormat = "merged" | "zip";
@@ -90,7 +90,7 @@ export class ApiError extends Error {
 }
 
 /** Codes of the login check (backend/src/auth.ts) that end or block the session. */
-const AUTH_CODES = new Set(["unauthenticated", "session_expired", "inactive", "no_profile", "mfa_required", "mfa_enroll_required"]);
+const AUTH_CODES = new Set(["unauthenticated", "session_expired", "inactive", "no_profile", "mfa_required"]);
 
 let onAuthFailure: ((error: ApiError) => void) | null = null;
 

@@ -7,7 +7,8 @@
 //     collapsed look is pure CSS (`rail:` variant), so it doesn't flash.
 //   - Mobile: the header's button (components/Header.tsx) opens it in a drawer.
 // Sections fold like dropdowns (remembered too). Items the user can't use
-// don't appear (owner-only settings).
+// don't appear (`ownerOnly`). Settings live in the profile menu
+// (components/UserMenu.tsx → /configuracoes).
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -110,35 +111,6 @@ const GROUPS: { title?: string; entries: Entry[] }[] = [
     entries: [
       { label: "Dashboard de cursos", href: "/dashboards/cursos", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
       { label: "Dashboard de alunos", href: "/dashboards/alunos", icon: "M3 20h18M7 16v-4M12 16V8M17 16v-6" },
-    ],
-  },
-  {
-    title: "Configurações",
-    entries: [
-      {
-        label: "Usuários",
-        href: "/configuracoes/usuarios",
-        ownerOnly: true,
-        icon: "M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm9-2v6m3-3h-6",
-      },
-      {
-        label: "Listas",
-        href: "/configuracoes/listas",
-        ownerOnly: true,
-        icon: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
-      },
-      {
-        label: "Registro de ações",
-        href: "/configuracoes/registro",
-        ownerOnly: true,
-        icon: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 7h6m-6 4h4",
-      },
-      {
-        label: "Itens excluídos",
-        href: "/configuracoes/excluidos",
-        ownerOnly: true,
-        icon: "M4 7h16M10 11v6M14 11v6M5 7l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M9 7V4h6v3",
-      },
     ],
   },
 ];

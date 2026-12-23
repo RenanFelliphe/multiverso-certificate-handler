@@ -1,6 +1,6 @@
 "use client";
 
-// Pieces shared by the login screens and /conta.
+// Pieces shared by the login screens and Configurações › Conta.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { authErrorMessage, supabase } from "@/lib/supabase";

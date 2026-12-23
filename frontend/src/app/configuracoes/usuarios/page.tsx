@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Modal, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth, useMe } from "@/lib/auth";
@@ -20,11 +21,12 @@ export default function UsersPage() {
     <RequireAuth>
       <AppShell>
         <PageHeader
-          crumbs={[{ href: "/configuracoes/usuarios", label: "Configurações" }]}
+          crumbs={[{ href: "/configuracoes", label: "Configurações" }]}
           title="Usuários"
           description="Quem usa o sistema. Não há cadastro aberto: cada pessoa entra por convite e escolhe a senha pelo link do e-mail. Desativar corta o acesso na hora e mantém todo o histórico."
         />
         <PageBody>
+          <SettingsTabs />
           <OwnerOnly />
         </PageBody>
       </AppShell>
@@ -265,7 +267,7 @@ function InviteDialog({ onClose, onDone }: { onClose: () => void; onDone: (res: 
         <FormField label="Nível">
           <select className={`${fieldClass} w-full`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="admin">Admin — rotina de emissão e consulta</option>
-            <option value="owner">Owner — também as ações críticas (exige 2FA)</option>
+            <option value="owner">Owner — também as ações críticas (2FA recomendada)</option>
           </select>
         </FormField>
         {error && <Alert kind="error">{error}</Alert>}

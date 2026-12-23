@@ -21,7 +21,11 @@
   de uma seção fechada, ela abre. No celular o botão de menu do
   cabeçalho a abre numa gaveta.
 - **Cabeçalho** fixo no topo do conteúdo: busca global (atalho `Ctrl+K`
-  ou `/`) e, à direita, o menu do usuário (Minha conta, Sair).
+  ou `/`) e, à direita, o menu do usuário (Configurações, Sair).
+- **Configurações** (`/configuracoes`) ficam no menu do usuário, não na
+  barra lateral: uma página com abas — **Conta** (nome, senha, ligar e
+  desligar a verificação em duas etapas), para todos, e, para o owner,
+  **Usuários**, **Listas**, **Registro de ações** e **Itens excluídos**.
 - Itens que o usuário não pode usar **não aparecem** (em vez de aparecer
   desabilitados).
 
@@ -52,12 +56,6 @@
 │   Separar PDF            │
 │   Agrupar PDFs           │
 │   Histórico              │  execuções (arquivos por 7 dias)
-│                          │
-│ CONFIGURAÇÕES   (owner)  │
-│   Usuários               │
-│   Listas                 │  origens, programas, áreas
-│   Registro de ações      │  audit log
-│   Itens excluídos        │  restaurar
 │                          │
 │ ─────────────            │
 │ « Recolher menu      [   │
@@ -103,11 +101,12 @@ viram linhas divisórias:
 | `/dashboards/cursos`, `/dashboards/alunos` | análises | todos |
 | `/ferramentas?secao=generate\|separate\|merge` | ferramentas (gerar, separar, agrupar) | todos (desktop para separar/agrupar) |
 | `/ferramentas/historico` | histórico | todos |
+| `/configuracoes` | aba Conta: nome, senha, 2FA (ligar/desligar) | todos |
 | `/configuracoes/usuarios` | convidar, nível, desativar | **owner** |
 | `/configuracoes/listas` | origens, programas, áreas | **owner** |
 | `/configuracoes/registro` | audit log | **owner** |
 | `/configuracoes/excluidos` | restaurar alunos, cursos, edições | **owner** |
-| `/conta` | nome, senha, 2FA | todos |
+| `/conta` | redireciona para `/configuracoes` | todos |
 
 "Todos" = admin e owner logados.
 

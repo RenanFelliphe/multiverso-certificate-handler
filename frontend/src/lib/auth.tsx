@@ -4,7 +4,6 @@
 //
 //   signed_out    → /login
 //   mfa_challenge → /login/2fa (user with 2FA: type the code, session → aal2)
-//   mfa_enroll    → /login/2fa (owner without 2FA: mandatory enrollment)
 //   ready         → the app
 //
 // The API checks everything again on each request; this only decides
@@ -26,7 +25,6 @@ export type AuthState =
   | { status: "unconfigured" }
   | { status: "signed_out" }
   | { status: "mfa_challenge"; session: Session }
-  | { status: "mfa_enroll"; session: Session; me: Me }
   | { status: "ready"; session: Session; me: Me }
   | { status: "error"; message: string };
 
@@ -97,7 +95,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const me = await getMe();
-      if (me.mfa.pending === "mfa_enroll_required") return current({ status: "mfa_enroll", session, me });
       if (me.mfa.pending === "mfa_required") return current({ status: "mfa_challenge", session });
       current({ status: "ready", session, me });
     } catch (err) {
@@ -122,14 +119,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The API refused the session: sign out, or go to the 2FA step.
   useEffect(() => {
     setAuthFailureHandler((error) => {
-      if (error.code === "mfa_required" || error.code === "mfa_enroll_required") void evaluate();
+      if (error.code === "mfa_required") void evaluate();
       else void signOut(error.message);
     });
     return () => setAuthFailureHandler(null);
   }, [evaluate, signOut]);
 
   // Inactivity: any interaction counts; checked every minute.
-  const signedIn = state.status === "ready" || state.status === "mfa_challenge" || state.status === "mfa_enroll";
+  const signedIn = state.status === "ready" || state.status === "mfa_challenge";
   useEffect(() => {
     if (!signedIn) return;
     let last = 0;
@@ -162,7 +159,6 @@ export function routeFor(state: AuthState): string | null {
     case "unconfigured":
       return "/login";
     case "mfa_challenge":
-    case "mfa_enroll":
       return "/login/2fa";
     default:
       return null;

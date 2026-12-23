@@ -8,6 +8,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { Pager } from "@/components/CertificateTable";
 import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Pill, Spinner, fieldClass } from "@/components/ui";
 import { RequireAuth, useMe } from "@/lib/auth";
@@ -28,11 +29,12 @@ export default function AuditLogPage() {
     <RequireAuth>
       <AppShell>
         <PageHeader
-          crumbs={[{ href: "/configuracoes/registro", label: "Configurações" }]}
+          crumbs={[{ href: "/configuracoes", label: "Configurações" }]}
           title="Registro de ações"
           description="Tudo o que muda dados importantes fica registrado: quem fez, quando e o quê. O registro não pode ser editado nem apagado."
         />
         <PageBody>
+          <SettingsTabs />
           <OwnerOnly />
         </PageBody>
       </AppShell>
