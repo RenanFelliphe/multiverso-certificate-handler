@@ -530,6 +530,10 @@ audit log.
 - **Modais:** centralizados; mais altos que a janela, rolam inteiros (o
   topo nunca fica de fora). Um modal aberto sobre outro: Esc fecha só o de
   cima.
+- **Barra do topo** em telas menores: o nome do template encolhe primeiro
+  (os botões nunca saem da tela); **Prévia** sai da barra abaixo de 1280 px
+  (continua em **Arquivo › Prévia…**); erro ao renomear aparece no aviso
+  embaixo da página, não na barra.
 
 ### Atalhos
 | Ação | Atalho |
@@ -542,7 +546,7 @@ audit log.
 | Mover 1 pt / 10 pt | setas / Shift+setas |
 | Selecionar tudo | Ctrl+A |
 | Desligar guias magnéticas | segurar Alt ao arrastar |
-| Zoom | Ctrl+roda do mouse, Ctrl+0 (caber), Ctrl+1 (100%) |
+| Zoom | Ctrl+roda do mouse, Ctrl+0 (caber), Ctrl+ / Ctrl− |
 
 ## 16. Decisões
 

@@ -2,7 +2,7 @@
 
 // The editor's single top bar, after Office's (docs/templates/design.md §15):
 //
-//   logo  Nome · status | Arquivo Editar Inserir | ↶ ↷ |   salvo ✓  avisos  − 85% + ⤢ 1:1  Prévia  [Publicar]
+//   logo  Nome · status | Arquivo Editar Inserir | ↶ ↷ |   salvo ✓  avisos  − 85% + ⤢  Prévia  [Publicar]
 //
 // The menus open on click; while one is open, hovering another switches to
 // it (as in Office). Arrow keys move between items and menus, Escape or a
@@ -64,7 +64,8 @@ export function EditorHeader({
   const background = useEditor(store, (s) => (s.doc.pages[s.pageIndex] ?? s.doc.pages[0]).background);
   const backgroundName = background ? resources.asset(background.assetId)?.view?.originalName : null;
   const [renaming, setRenaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Escape leaves the name as it was (the field's blur must not save it)
+  const cancelRename = useRef(false);
   const router = useRouter();
 
   const status = template.currentVersion
@@ -75,14 +76,23 @@ export function EditorHeader({
   const courses = template.courses.length > 0 ? `${template.courses.length} curso(s)` : null;
   const subtitle = [status, courses].filter(Boolean).join(" · ");
 
+  const startRename = () => {
+    cancelRename.current = false;
+    setRenaming(true);
+  };
   const rename = async (name: string) => {
     setRenaming(false);
+    if (cancelRename.current) {
+      cancelRename.current = false;
+      return;
+    }
     if (!name || name === template.name) return;
     try {
       const updated = await renameTemplate(template.id, { name });
       store.set({ template: { ...store.getState().template, name: updated.name } });
     } catch (err) {
-      setError((err as Error).message);
+      // in the notice, not in the bar (it would push the bar's buttons off the screen)
+      store.notify(`Não deu para renomear: ${(err as Error).message}`);
     }
   };
 
@@ -101,7 +111,7 @@ export function EditorHeader({
       label: "Arquivo",
       items: [
         { label: "Salvar agora", shortcut: "Ctrl+S", icon: "M5 3h11l3 3v15H5zM8 3v5h8M8 21v-7h8v7", disabled: template.archived, onSelect: () => void store.saveNow() },
-        { label: "Renomear", icon: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", onSelect: () => setRenaming(true) },
+        { label: "Renomear", icon: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", onSelect: startRename },
         { kind: "separator" },
         { label: "Prévia…", icon: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", onSelect: () => onDialog("preview") },
         { label: "Publicar…", icon: "M12 16V4M7 9l5-5 5 5M5 20h14", disabled: template.archived, onSelect: () => onDialog("publish") },
@@ -175,21 +185,26 @@ export function EditorHeader({
         className="mx-1 shrink-0"
         style={{ height: 34, width: "auto" }}
       />
+      {/* the name gives way first when the bar is short of room (the buttons never leave the screen) */}
       <div className="mr-2 min-w-0 max-w-64 leading-tight">
         {renaming ? (
           <input
             autoFocus
             defaultValue={template.name}
             maxLength={120}
-            className="w-full rounded-md border border-ink-200 px-1.5 py-0.5 text-sm font-bold"
+            aria-label="Nome do template"
+            className="w-full min-w-32 rounded-md border border-ink-200 px-1.5 py-0.5 text-sm font-bold outline-none focus:border-brand-400"
             onBlur={(e) => void rename(e.target.value.trim())}
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              if (e.key === "Escape") setRenaming(false);
+              if (e.key === "Escape") {
+                cancelRename.current = true;
+                setRenaming(false);
+              }
             }}
           />
         ) : (
-          <button type="button" onClick={() => setRenaming(true)} className="block max-w-full truncate text-left text-sm font-bold text-ink-900 hover:underline" title={`${template.name} — clique para renomear`}>
+          <button type="button" onClick={startRename} className="block max-w-full truncate text-left text-sm font-bold text-ink-900 hover:underline" title={`${template.name} — clique para renomear`}>
             {template.name}
           </button>
         )}
@@ -207,10 +222,14 @@ export function EditorHeader({
       <IconTool title="Desfazer (Ctrl+Z)" disabled={!canUndo} onClick={() => store.undo()} path={UNDO} />
       <IconTool title="Refazer (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => store.redo()} path={REDO} />
 
-      <div className="ml-auto flex min-w-0 items-center gap-2">
-        {resources.loadingFonts && <span className="text-xs text-ink-400">carregando fontes…</span>}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {resources.loadingFonts && (
+          <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-ink-400" title="Carregando fontes…">
+            <span aria-hidden className="h-3 w-3 animate-spin rounded-full border-2 border-ink-200 border-t-ink-500" />
+            <span className="hidden 2xl:inline">carregando fontes…</span>
+          </span>
+        )}
         <SaveIndicator save={save} onRetry={() => void store.saveNow()} />
-        {error && <span className="max-w-48 truncate text-xs text-red-700" title={error}>{error}</span>}
         <WarningsButton warnings={warnings} />
         <Divider />
         <div className="flex items-center" role="group" aria-label="Zoom">
@@ -220,17 +239,17 @@ export function EditorHeader({
           </span>
           <IconTool title="Aumentar zoom (Ctrl +)" onClick={() => setZoom(current * 1.2)} path={ICONS.plus} />
           <IconTool title="Caber na tela (Ctrl+0)" onClick={() => store.set({ zoom: 0 })} path="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-          <IconTool title="Tamanho real, 100% (Ctrl+1)" onClick={() => store.set({ zoom: 1 })} path="M5 4h14v16H5zM9 9l2-1v8M14 10h.01M14 14h.01" />
         </div>
         <Divider />
-        <button type="button" onClick={() => onDialog("preview")} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-ink-700 hover:bg-ink-100">
+        {/* also in Arquivo › Prévia…: leaves the bar on smaller screens */}
+        <button type="button" onClick={() => onDialog("preview")} className="hidden rounded-lg px-3 py-1.5 text-sm font-semibold text-ink-700 hover:bg-ink-100 xl:block">
           Prévia
         </button>
         <button
           type="button"
           disabled={template.archived}
           onClick={() => onDialog("publish")}
-          className="rounded-xl bg-brand-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:bg-ink-200"
+          className="rounded-xl bg-brand-600 px-4 py-1.5 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-brand-700 disabled:bg-ink-200"
         >
           Publicar
         </button>
@@ -255,7 +274,7 @@ function IconTool({ title, path, onClick, disabled }: { title: string; path: str
       aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-700 hover:bg-ink-100 disabled:opacity-30 disabled:hover:bg-transparent"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-700 hover:bg-ink-100 disabled:opacity-30 disabled:hover:bg-transparent"
     >
       {icon(path)}
     </button>
@@ -318,20 +337,23 @@ function MenuBar({ menus }: { menus: { label: string; items: MenuItem[] }[] }) {
 
   useEffect(() => {
     if (open === null) return;
-    const onDown = (e: MouseEvent) => {
+    // pointerdown, not mousedown: a drag that cancels its pointerdown (a panel's edge) sends no mousedown
+    const onDown = (e: PointerEvent) => {
       if (!bar.current?.contains(e.target as Node)) setOpen(null);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
+      // the focus goes back to the menu's name, not to the page
+      bar.current?.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')[open]?.focus();
       setOpen(null);
     };
     const onResize = () => setOpen(null);
-    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
     return () => {
-      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onResize);
     };
@@ -354,7 +376,7 @@ function MenuBar({ menus }: { menus: { label: string; items: MenuItem[] }[] }) {
   };
 
   return (
-    <div ref={bar} role="menubar" className="flex items-center">
+    <div ref={bar} role="menubar" className="flex shrink-0 items-center">
       {menus.map((menu, i) => (
         <div key={menu.label} className="relative">
           <button
@@ -391,7 +413,13 @@ function Menu({ items, onClose, onKeyDown }: { items: MenuItem[]; onClose: () =>
   }, []);
   const hasIcons = useMemo(() => items.some((it) => (it.kind ?? "item") === "item" && (("icon" in it && it.icon) || ("checked" in it && it.checked !== undefined))), [items]);
   return (
-    <div ref={ref} role="menu" onKeyDown={onKeyDown} className="absolute top-full left-0 z-50 mt-1 min-w-60 rounded-xl border border-ink-200 bg-white p-1 shadow-xl">
+    // a long menu on a short screen scrolls instead of running off the bottom
+    <div
+      ref={ref}
+      role="menu"
+      onKeyDown={onKeyDown}
+      className="absolute top-full left-0 z-50 mt-1 max-h-[calc(100vh-4rem)] min-w-60 overflow-y-auto overscroll-contain rounded-xl border border-ink-200 bg-white p-1 shadow-xl"
+    >
       {items.map((item, i) => {
         if (item.kind === "separator") return <div key={i} role="separator" className="my-1 h-px bg-ink-100" />;
         if (item.kind === "custom") return <div key={i}>{item.render(onClose)}</div>;

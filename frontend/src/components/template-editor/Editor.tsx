@@ -119,9 +119,7 @@ function EditorView({ store }: { store: EditorStore }) {
       if (mod && key === "g" && e.shiftKey) return run(() => ungroupSelection(store));
       if (mod && key === "g") return run(() => groupSelection(store));
       if (mod && key === "a") return run(() => store.select(store.page.elements.filter((el) => !el.hidden).map((el) => el.id)));
-      if (mod && key === "0") return run(() => store.set({ zoom: 0 }));
-      if (mod && key === "1") return run(() => store.set({ zoom: 1 }));
-      if (mod && (key === "=" || key === "+")) return run(() => store.set({ zoom: Math.min(6, store.getState().zoom * 1.2) }));
+      if (mod && key === "0") return run(() => store.set({ zoom: 0 }));      if (mod && (key === "=" || key === "+")) return run(() => store.set({ zoom: Math.min(6, store.getState().zoom * 1.2) }));
       if (mod && key === "-") return run(() => store.set({ zoom: Math.max(0.1, store.getState().zoom / 1.2) }));
       if (mod && key === "s") return run(() => void store.saveNow());
       if (key === "delete" || key === "backspace") return run(() => deleteSelection(store));
