@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DrawOp, TextOp } from './drawList';
 import { apply, boundingBox } from './geometry';
-import { layoutDocument } from './layout';
+import { fitTextBoxes, layoutDocument } from './layout';
 import { documentSchema, parseDocument, type TemplateDocumentInput } from './schema';
 import { layoutTable } from './table';
 import { matchSnapshot, monoProvider } from './testing';
@@ -34,10 +34,12 @@ const textBox = (id: string, text: string, extra: Record<string, unknown> = {}) 
 
 describe('esquema do documento', () => {
   it('preenche os padrões', () => {
-    const doc = documentSchema.parse(page([textBox('t', 'oi')]));
+    const doc = documentSchema.parse(page([textBox('t', 'oi', { overflow: { mode: 'shrink', minFontSize: 6 } })]));
     assert.equal(doc.pageSize, 'A4_LANDSCAPE');
     const el = doc.pages[0].elements[0];
-    assert.equal(el.type === 'text' && el.overflow.mode, 'warn');
+    // a text saved before the option reads as a fixed box, wrapping by word
+    assert.deepEqual(el.type === 'text' && [el.box, el.wrap], ['fixed', 'word']);
+    assert.ok(!('overflow' in el), 'o antigo "se o texto não couber" some ao ler');
     assert.equal(el.rotation, 0);
     assert.equal(el.opacity, 1);
   });
@@ -138,6 +140,15 @@ describe('formas, imagens, grupos e rotação', () => {
     assert.deepEqual(pick('stretch'), [0, 0, 100, 100, false]);
   });
 
+  it('imagem espelhada: a matriz inverte em torno do centro da caixa', () => {
+    const img = { id: 'i', type: 'image', x: 10, y: 20, width: 100, height: 50, assetId: 'a1', fit: 'stretch' };
+    const assets = { a1: { width: 100, height: 50 } };
+    const matrixOf = (extra: Record<string, unknown>) => run(page([{ ...img, ...extra }]), {}, assets).pages[0].ops[0].matrix;
+    assert.deepEqual(matrixOf({}), [1, 0, 0, 1, 10, 20]);
+    assert.deepEqual(matrixOf({ flipX: true }), [-1, 0, 0, 1, 110, 20]);
+    assert.deepEqual(matrixOf({ flipY: true }), [1, 0, 0, -1, 10, 70]);
+  });
+
   it('imagem ou fundo ausente vira aviso', () => {
     const { pages, warnings } = run(
       page([{ id: 'i', type: 'image', x: 0, y: 0, width: 10, height: 10, assetId: 'nada' }], { assetId: 'sumiu' })
@@ -179,6 +190,46 @@ describe('formas, imagens, grupos e rotação', () => {
   });
 });
 
+describe('caixa de texto variável', () => {
+  // Mono 10 pt: "abcdef" = 30 pt wide, one 12 pt line
+  const auto = (extra: Record<string, unknown>) =>
+    documentSchema.parse(page([textBox('t', 'abcdef', { box: 'auto', x: 100, y: 100, width: 50, height: 20, ...extra })]));
+  const frame = (doc: ReturnType<typeof auto>) => {
+    const el = doc.pages[0].elements[0];
+    return [el.x, el.y, el.width, el.height];
+  };
+
+  it('ajusta ao texto mantendo a âncora (esquerda/topo; centro/meio)', () => {
+    assert.deepEqual(frame(fitTextBoxes(auto({}), { fonts, values: {} })), [100, 100, 30, 12]);
+    const centered = auto({ verticalAlign: 'middle', paragraphs: [{ runs: [{ text: 'abcdef' }], align: 'center' }] });
+    assert.deepEqual(frame(fitTextBoxes(centered, { fonts, values: {} })), [110, 104, 30, 12]);
+  });
+
+  it('girada, o canto ancorado fica no mesmo lugar da página', () => {
+    const doc = auto({ rotation: 90 });
+    const before = layoutDocument(doc, { fonts, values: {}, assets: {} }).pages[0].ops[0] as TextOp;
+    const fitted = fitTextBoxes(doc, { fonts, values: {} });
+    const after = layoutDocument(fitted, { fonts, values: {}, assets: {} }).pages[0].ops[0] as TextOp;
+    const at = (op: TextOp) => apply(op.matrix, op.x, op.y).map((n) => Math.round(n * 1000) / 1000);
+    assert.deepEqual(at(after), at(before));
+  });
+
+  it('sem mudança devolve o mesmo documento; caixa fixa não muda', () => {
+    const fitted = fitTextBoxes(auto({}), { fonts, values: {} });
+    assert.equal(fitTextBoxes(fitted, { fonts, values: {} }), fitted);
+    const fixed = documentSchema.parse(page([textBox('t', 'abcdef', { width: 50, height: 20 })]));
+    assert.equal(fitTextBoxes(fixed, { fonts, values: {} }), fixed);
+  });
+
+  it('no PDF, o texto mais longo cresce a partir da âncora e não avisa', () => {
+    const doc = documentSchema.parse(page([textBox('t', '', { box: 'auto', x: 100, y: 100, width: 50, height: 12, paragraphs: [{ runs: [{ variable: 'nome' }], align: 'right' }] })]));
+    const { pages, warnings } = run(doc, { nome: 'abcdefghijklmnopqrst' });
+    assert.deepEqual(warnings, []);
+    const op = pages[0].ops[0] as TextOp;
+    assert.deepEqual([op.text, apply(op.matrix, op.x, 0)[0]], ['abcdefghijklmnopqrst', 150 - 100]);
+  });
+});
+
 describe('fotografias da lista de desenho', () => {
   const certificate = page(
     [
@@ -191,7 +242,6 @@ describe('fotografias da lista de desenho', () => {
         width: 600,
         height: 50,
         style: { ...style, fontSize: 14 },
-        overflow: { mode: 'shrink', minFontSize: 8 },
         paragraphs: [
           {
             align: 'justify',
@@ -238,7 +288,7 @@ describe('fotografias da lista de desenho', () => {
     matchSnapshot('certificado-nome-curto', pages);
   });
 
-  it('certificado com variáveis longas (reduz até caber)', () => {
+  it('certificado com variáveis longas (caixa fixa: quebra, avisa e não reduz a fonte)', () => {
     const { pages, warnings } = run(
       certificate,
       {
@@ -248,9 +298,12 @@ describe('fotografias da lista de desenho', () => {
       },
       assets
     );
-    assert.deepEqual(warnings, []);
+    assert.deepEqual(
+      warnings.map((w) => [w.elementId, w.code]),
+      [['corpo', 'overflow']]
+    );
     const body = pages[0].ops.filter((op: DrawOp): op is TextOp => op.kind === 'text' && op.elementId === 'corpo');
-    assert.ok(body[0].size < 14, 'a fonte do corpo foi reduzida');
+    assert.ok(body.every((op) => op.size === 14), 'a fonte do corpo não muda');
     matchSnapshot('certificado-nome-longo', pages);
   });
 });

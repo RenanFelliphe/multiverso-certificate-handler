@@ -83,14 +83,36 @@ export const paragraphSchema = z.object({
   lineHeight: finite.min(0.5).max(5).default(1.2),
   /** Points added after the paragraph (not after the last one). */
   spaceAfter: nonNegative.default(0),
+  /** Points added after every character (negative tightens); absent = 0. */
+  letterSpacing: finite.min(-50).max(200).optional(),
+  /** Points added to every space between words (negative tightens); absent = 0. */
+  wordSpacing: finite.min(-50).max(200).optional(),
 });
 export type Paragraph = z.infer<typeof paragraphSchema>;
 
-export const overflowSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('shrink'), minFontSize: finite.min(1).max(400).default(6) }),
-  z.object({ mode: z.literal('warn') }),
-]);
-export type Overflow = z.infer<typeof overflowSchema>;
+/**
+ * How a text box sizes itself (design §9.3), as Figma's text boxes:
+ * - `auto` (Largura automática): the box takes the size of the text, with
+ *   no wrapping (only explicit line breaks); it grows from its anchor — the
+ *   paragraph alignment horizontally, `verticalAlign` vertically.
+ * - `autoHeight` (Altura automática): the width stays, the text wraps (see
+ *   TextWrap) and the height takes the text's; it grows from the
+ *   `verticalAlign` anchor.
+ * - `fixed` (Tamanho fixo): the box keeps its size and the text wraps;
+ *   text taller than the box is an `overflow` warning.
+ * A document saved before this option has no `box`: it reads as `fixed`,
+ * which is how those texts were laid out. New texts (the editor) start as
+ * `auto` with `wrap: char`.
+ */
+export const textBoxSchema = z.enum(['fixed', 'auto', 'autoHeight']);
+export type TextBox = z.infer<typeof textBoxSchema>;
+
+/**
+ * Where a fixed box breaks lines: `word` between words (a word wider than
+ * the box sticks out, with an `overflow` warning), `char` at any character.
+ */
+export const textWrapSchema = z.enum(['word', 'char']);
+export type TextWrap = z.infer<typeof textWrapSchema>;
 
 export const textContentSchema = z.object({
   style: textStyleSchema,
@@ -123,7 +145,14 @@ const textElementSchema = z.object({
   ...common,
   type: z.literal('text'),
   ...textContentSchema.shape,
-  overflow: overflowSchema.default({ mode: 'warn' }),
+  box: textBoxSchema.default('fixed'),
+  wrap: textWrapSchema.default('word'),
+  /**
+   * Variable size: in a fixed box, the text is scaled (font sizes, spacing
+   * and indents together) to fill the box — bigger box, bigger text. The
+   * font sizes stored are the proportions between the stretches. Absent = no.
+   */
+  fitText: z.boolean().optional(),
 });
 
 const imageElementSchema = z.object({
@@ -132,6 +161,9 @@ const imageElementSchema = z.object({
   assetId: z.string().min(1).max(64),
   fit: imageFitSchema.default('contain'),
   keepAspect: z.boolean().default(true),
+  /** Mirrored left↔right / top↔bottom inside its box (absent = no). */
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
 });
 
 const pointSchema = z.object({ x: finite, y: finite });
@@ -155,7 +187,9 @@ const ellipseElementSchema = z.object({
 const polygonElementSchema = z.object({
   ...common,
   type: z.literal('polygon'),
-  sides: z.number().int().min(3).max(12),
+  sides: z.number().int().min(3).max(20),
+  /** Resizing by the corners keeps the proportion (Shift inverts); absent in older documents = no. */
+  keepAspect: z.boolean().default(false),
   fill: fillSchema.nullable().default(null),
   stroke: strokeSchema.nullable().default(null),
 });
@@ -243,7 +277,7 @@ export const elementSchema: z.ZodType<Element, unknown> = z.lazy(() =>
 ) as z.ZodType<Element, unknown>;
 
 // ---------------------------------------------------------------------
-// Variables (design §9.2)
+// Variables (design §9.3)
 // ---------------------------------------------------------------------
 
 export const variableFormatSchema = z.enum(['raw', 'upper', 'lower', 'name', 'date_long', 'date_short', 'number']);

@@ -78,8 +78,13 @@ export function boundingBox(m: Matrix, rect: Rect): Rect {
   return { x: clean(x), y: clean(y), width: clean(Math.max(...xs) - x), height: clean(Math.max(...ys) - y) };
 }
 
-/** Vertices of a regular polygon inscribed in the box (first vertex at the top). */
+/**
+ * Vertices of a regular polygon inscribed in the box (first vertex at the
+ * top). Four sides are the box itself (a square or rectangle, not a
+ * diamond): rotate the element 45° for a diamond.
+ */
 export function polygonPoints(sides: number, width: number, height: number): [number, number][] {
+  if (sides === 4) return [[0, 0], [clean(width), 0], [clean(width), clean(height)], [0, clean(height)]];
   const points: [number, number][] = [];
   for (let i = 0; i < sides; i++) {
     const angle = -Math.PI / 2 + (i * 2 * Math.PI) / sides;

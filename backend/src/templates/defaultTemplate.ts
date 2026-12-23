@@ -104,7 +104,8 @@ export function buildDefaultDocument(backgroundAssetId: string): TemplateDocumen
             // the old limit: up to maxLines lines, more = problem
             height: paragraph.maxLines * paragraph.lineHeight,
             style: style(paragraph.fontSize, paragraph.color),
-            overflow: { mode: 'warn' },
+            box: 'fixed',
+            wrap: 'word',
             paragraphs: [{ align: paragraph.align, lineHeight: paragraphLineHeight, runs: paragraphRuns(paragraph.template) }],
           },
           {
@@ -116,7 +117,8 @@ export function buildDefaultDocument(backgroundAssetId: string): TemplateDocumen
             width: dateLine.maxWidth,
             height: 3 * dateLine.fontSize * dateLineHeight,
             style: style(dateLine.fontSize, dateLine.color),
-            overflow: { mode: 'warn' },
+            box: 'fixed',
+            wrap: 'word',
             paragraphs: [
               { align: dateLine.align, lineHeight: dateLineHeight, runs: [{ variable: 'cidade' }, { text: ', ' }, { variable: 'data_conclusao' }] },
             ],
@@ -130,7 +132,8 @@ export function buildDefaultDocument(backgroundAssetId: string): TemplateDocumen
             width: signature.maxWidth,
             height: 2 * signature.lineGap,
             style: { ...style(signature.fontSizeName, signature.color), bold: true },
-            overflow: { mode: 'warn' },
+            box: 'fixed',
+            wrap: 'word',
             paragraphs: [{ align: signature.align, lineHeight: nameLineHeight, runs: [{ variable: 'assinante' }] }],
           },
           {
@@ -142,7 +145,8 @@ export function buildDefaultDocument(backgroundAssetId: string): TemplateDocumen
             width: signature.maxWidth,
             height: 3 * signature.fontSizeRole * roleLineHeight,
             style: style(signature.fontSizeRole, signature.color),
-            overflow: { mode: 'warn' },
+            box: 'fixed',
+            wrap: 'word',
             paragraphs: [{ align: signature.align, lineHeight: roleLineHeight, runs: [{ variable: 'cargo_assinante' }] }],
           },
         ],

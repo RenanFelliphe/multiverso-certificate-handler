@@ -1,10 +1,10 @@
 // text.ts
-// Text layout: runs with their own style, variables replaced, word wrap
-// (a word wider than the box breaks by character), left/center/right/
-// justified alignment, first-line and left indents, line height, space
-// after paragraphs, vertical alignment, underline/strike as lines, and
-// the overflow modes "shrink to fit" (binary search of the size) and
-// "warn".
+// Text layout: runs with their own style, variables replaced, line breaks
+// by word or by character, left/center/right/justified alignment,
+// first-line and left indents, line height, space after paragraphs,
+// vertical alignment and underline/strike as lines. The font size is
+// always the designed one: a fixed box wraps the text, an auto box takes
+// the text's size (design §9.3).
 //
 // Coordinates are local to the box (origin top-left, y down).
 
@@ -12,7 +12,7 @@ import type { DrawOp, LineOp, TextOp } from './drawList';
 import { IDENTITY, clean } from './geometry';
 import type { FontMetrics, FontProvider, FontRef } from './fonts';
 import { variantOf } from './fonts';
-import type { Overflow, Paragraph, TextContent, TextStyle, TextStyleOverride } from './schema';
+import type { Paragraph, TextBox, TextContent, TextStyle, TextStyleOverride, TextWrap } from './schema';
 
 const EPS = 1e-6;
 
@@ -27,6 +27,18 @@ export interface TextIssue {
   message: string;
 }
 
+export interface TextBoxOptions {
+  box: TextBox;
+  wrap: TextWrap;
+  /**
+   * Word wrap only: a word wider than the box breaks by character instead
+   * of sticking out (table cells, which only grow in height).
+   */
+  breakLongWords?: boolean;
+  /** Fixed box only: scale the text to fill the box (see TextElement.fitText). */
+  fit?: boolean;
+}
+
 export interface TextLayout {
   /** Operations in local coordinates (identity matrix, opacity 1, no element id). */
   ops: (TextOp | LineOp)[];
@@ -34,10 +46,16 @@ export interface TextLayout {
   /** Height the text needs. */
   height: number;
   lineCount: number;
-  /** Factor applied to every font size (1 = as designed; < 1 = shrunk to fit). */
-  scale: number;
   /** Some word was wider than the box and had to break by character. */
   brokeWords: boolean;
+  /**
+   * The box the text occupies, in the coordinates of the given box: the
+   * given box itself when fixed; when auto, the text's own size placed by
+   * its anchor (alignment). Null when the base font is missing.
+   */
+  box: { x: number; y: number; width: number; height: number } | null;
+  /** Scale applied to the designed text to fill the box (fit); 1 otherwise. */
+  scale: number;
 }
 
 interface ResolvedStyle extends TextStyle {
@@ -67,15 +85,19 @@ interface Line {
 
 const measure = (text: string, style: ResolvedStyle) => (style.metrics.advance(text) * style.fontSize) / style.metrics.unitsPerEm;
 
+/** Letter and word spacing of a paragraph (points; absent = 0). */
+const spacingOf = (p: Paragraph) => ({ letter: p.letterSpacing ?? 0, word: p.wordSpacing ?? 0 });
+
+/** Width of a text with `letter` points after every character. */
+const measureSpaced = (text: string, style: ResolvedStyle, letter: number) =>
+  measure(text, style) + (letter ? letter * Array.from(text).length : 0);
+
 class StyleResolver {
   readonly issues: TextIssue[] = [];
   private readonly reported = new Set<string>();
   private readonly cache = new Map<string, ResolvedStyle | null>();
 
-  constructor(
-    private readonly fonts: FontProvider,
-    private readonly scale: number
-  ) {}
+  constructor(private readonly fonts: FontProvider) {}
 
   private report(key: string, issue: TextIssue) {
     if (this.reported.has(key)) return;
@@ -105,7 +127,7 @@ class StyleResolver {
         return null;
       }
     }
-    const resolved: ResolvedStyle = { ...style, fontSize: style.fontSize * this.scale, ref, metrics };
+    const resolved: ResolvedStyle = { ...style, ref, metrics };
     this.cache.set(cacheKey, resolved);
     return resolved;
   }
@@ -126,6 +148,7 @@ function stripUndefined<T extends object>(value: T | undefined): Partial<T> {
 function tokenize(paragraph: Paragraph, base: TextStyle, ctx: TextContext, styles: StyleResolver): { items: Item[]; lastStyle: ResolvedStyle | null } {
   const items: Item[] = [];
   let lastStyle: ResolvedStyle | null = styles.resolve(base);
+  const spacing = spacingOf(paragraph);
   for (const run of paragraph.runs) {
     const style = styles.resolve(base, run.style);
     if (!style) continue;
@@ -148,10 +171,10 @@ function tokenize(paragraph: Paragraph, base: TextStyle, ctx: TextContext, style
         }
         const prev = items[items.length - 1];
         // collapse runs of spaces (also across runs); drop leading spaces
-        if (prev && prev.kind === 'word') items.push({ kind: 'space', segment: { text: ' ', style, width: measure(' ', style) } });
+        if (prev && prev.kind === 'word') items.push({ kind: 'space', segment: { text: ' ', style, width: measure(' ', style) + spacing.letter + spacing.word } });
         continue;
       }
-      const segment: Segment = { text: chunk, style, width: measure(chunk, style) };
+      const segment: Segment = { text: chunk, style, width: measureSpaced(chunk, style, spacing.letter) };
       const prev = items[items.length - 1];
       if (prev && prev.kind === 'word') {
         // a word continuing in another run ("{nome}," → "Ana" + ",")
@@ -165,39 +188,61 @@ function tokenize(paragraph: Paragraph, base: TextStyle, ctx: TextContext, style
   return { items, lastStyle };
 }
 
-/** Breaks a word wider than `avail` into pieces by character. */
-function breakWord(word: Extract<Item, { kind: 'word' }>, firstAvail: number, avail: number): Extract<Item, { kind: 'word' }>[] {
-  const pieces: Extract<Item, { kind: 'word' }>[] = [];
-  let current: Segment[] = [];
-  let width = 0;
-  let limit = firstAvail;
-  const flush = () => {
-    if (current.length) pieces.push({ kind: 'word', segments: current, width });
-    current = [];
-    width = 0;
-    limit = avail;
-  };
-  for (const segment of word.segments) {
-    for (const ch of Array.from(segment.text)) {
-      const w = measure(ch, segment.style);
-      if (width > 0 && width + w > limit + EPS) flush();
-      const last = current[current.length - 1];
-      if (last && last.style === segment.style) {
-        last.text += ch;
-        last.width += w;
-      } else {
-        current.push({ text: ch, style: segment.style, width: w });
-      }
-      width += w;
-    }
+type Word = Extract<Item, { kind: 'word' }>;
+type Space = Extract<Item, { kind: 'space' }>;
+
+function appendChar(segments: Segment[], ch: string, style: ResolvedStyle, width: number) {
+  const last = segments[segments.length - 1];
+  if (last && last.style === style) {
+    last.text += ch;
+    last.width += width;
+  } else {
+    segments.push({ text: ch, style, width });
   }
-  flush();
-  return pieces;
 }
 
-function breakLines(paragraph: Paragraph, items: Item[], boxWidth: number, emptyStyle: ResolvedStyle): { lines: Line[]; brokeWords: boolean } {
+/**
+ * Splits a word where it stops fitting in `room`: the head that fits and
+ * the rest. With `force`, the head takes at least one character (a line
+ * never stays empty); without it, the head may be null.
+ */
+function splitWord(word: Word, room: number, force: boolean, letter: number): [Word | null, Word | null] {
+  const head: Segment[] = [];
+  const tail: Segment[] = [];
+  let headWidth = 0;
+  let tailWidth = 0;
+  let full = false;
+  for (const segment of word.segments) {
+    for (const ch of Array.from(segment.text)) {
+      const w = measure(ch, segment.style) + letter;
+      if (!full && (headWidth + w <= room + EPS || (force && headWidth === 0))) {
+        appendChar(head, ch, segment.style, w);
+        headWidth += w;
+      } else {
+        full = true;
+        appendChar(tail, ch, segment.style, w);
+        tailWidth += w;
+      }
+    }
+  }
+  return [
+    head.length ? { kind: 'word', segments: head, width: headWidth } : null,
+    tail.length ? { kind: 'word', segments: tail, width: tailWidth } : null,
+  ];
+}
+
+interface Broken {
+  lines: Line[];
+  /** A word wider than the box was broken by character (breakLongWords). */
+  brokeWords: boolean;
+  /** A word wider than the box sticks out of it (word wrap). */
+  tooWide: boolean;
+}
+
+function breakLines(paragraph: Paragraph, items: Item[], boxWidth: number, emptyStyle: ResolvedStyle, wrap: TextWrap, breakLongWords: boolean): Broken {
   const lines: Line[] = [];
   let brokeWords = false;
+  let tooWide = false;
   const newLine = (first: boolean): Line => ({
     items: [],
     width: 0,
@@ -208,7 +253,8 @@ function breakLines(paragraph: Paragraph, items: Item[], boxWidth: number, empty
     emptyStyle,
   });
   let line = newLine(true);
-  let pendingSpace: Extract<Item, { kind: 'space' }> | null = null;
+  let pendingSpace: Space | null = null;
+  const { letter } = spacingOf(paragraph);
   const availFor = (l: Line) => Math.max(0, boxWidth - paragraph.indentLeft - (l.firstOfParagraph ? paragraph.indentFirstLine : 0));
   const push = (hard: boolean) => {
     line.hardBreak = hard;
@@ -216,9 +262,30 @@ function breakLines(paragraph: Paragraph, items: Item[], boxWidth: number, empty
     line = newLine(false);
     pendingSpace = null;
   };
-  const place = (word: Extract<Item, { kind: 'word' }>) => {
+  const place = (word: Word) => {
     line.items.push(word);
     line.width += word.width;
+  };
+  /** After the space before it, if the line already has something. */
+  const placeAfterSpace = (word: Word) => {
+    const space = pendingSpace as Space | null;
+    if (space && line.items.length > 0) {
+      line.items.push(space);
+      line.width += space.segment.width;
+      line.spaces += 1;
+    }
+    pendingSpace = null;
+    place(word);
+  };
+  /** The word by character on fresh lines (as many as it takes). */
+  const placeByChar = (word: Word) => {
+    let rest: Word | null = word;
+    while (rest) {
+      if (line.items.length > 0) push(false);
+      const [head, tail] = splitWord(rest, availFor(line), true, letter);
+      place(head!);
+      rest = tail;
+    }
   };
 
   for (const item of items) {
@@ -231,36 +298,41 @@ function breakLines(paragraph: Paragraph, items: Item[], boxWidth: number, empty
       continue;
     }
     const avail = availFor(line);
-    if (line.items.length > 0) {
-      const spaceWidth = pendingSpace ? pendingSpace.segment.width : 0;
-      if (line.width + spaceWidth + item.width <= avail + EPS) {
-        if (pendingSpace) {
-          line.items.push(pendingSpace);
-          line.width += spaceWidth;
-          line.spaces += 1;
-        }
-        pendingSpace = null;
-        place(item);
-        continue;
-      }
-      push(false);
+    const space = pendingSpace as Space | null;
+    const spaceWidth = line.items.length > 0 && space ? space.segment.width : 0;
+    if (line.width + spaceWidth + item.width <= avail + EPS) {
+      placeAfterSpace(item);
+      continue;
     }
+
+    if (wrap === 'char') {
+      // fill what is left of this line, then go on in the next ones
+      let rest: Word | null = item;
+      if (line.items.length > 0) {
+        const [head, tail] = splitWord(item, avail - line.width - spaceWidth, false, letter);
+        if (head) placeAfterSpace(head);
+        rest = tail;
+      }
+      if (rest) placeByChar(rest);
+      continue;
+    }
+
+    // word wrap: the word goes whole to the next line
+    if (line.items.length > 0) push(false);
     pendingSpace = null;
-    const freshAvail = availFor(line);
-    if (item.width > freshAvail + EPS) {
+    if (item.width <= availFor(line) + EPS) {
+      place(item);
+    } else if (breakLongWords) {
       brokeWords = true;
-      const pieces = breakWord(item, freshAvail, availFor({ ...line, firstOfParagraph: false }));
-      pieces.forEach((piece, i) => {
-        if (i > 0) push(false);
-        place(piece);
-      });
+      placeByChar(item);
     } else {
+      tooWide = true;
       place(item);
     }
   }
   lines.push(line);
   line.lastOfParagraph = true;
-  return { lines, brokeWords };
+  return { lines, brokeWords, tooWide };
 }
 
 interface LineBox {
@@ -296,17 +368,34 @@ interface Laid {
   height: number;
   lineCount: number;
   brokeWords: boolean;
+  tooWide: boolean;
+  /** Widest line, indents included. */
+  maxLineWidth: number;
 }
 
-function layoutAt(content: TextContent, width: number, height: number, ctx: TextContext, styles: StyleResolver): Laid | null {
+function layoutAt(
+  content: TextContent,
+  width: number,
+  height: number,
+  ctx: TextContext,
+  styles: StyleResolver,
+  wrap: TextWrap,
+  breakLongWords: boolean
+): Laid | null {
   const base = styles.resolve(content.style);
   if (!base) return null;
   const blocks: { paragraph: Paragraph; lines: Line[] }[] = [];
   let brokeWords = false;
+  let tooWide = false;
+  let maxLineWidth = 0;
   for (const paragraph of content.paragraphs) {
     const { items, lastStyle } = tokenize(paragraph, content.style, ctx, styles);
-    const broken = breakLines(paragraph, items, width, lastStyle ?? base);
+    const broken = breakLines(paragraph, items, width, lastStyle ?? base, wrap, breakLongWords);
     brokeWords ||= broken.brokeWords;
+    tooWide ||= broken.tooWide;
+    for (const line of broken.lines) {
+      maxLineWidth = Math.max(maxLineWidth, paragraph.indentLeft + (line.firstOfParagraph ? paragraph.indentFirstLine : 0) + visibleWidth(line, paragraph));
+    }
     blocks.push({ paragraph, lines: broken.lines });
   }
 
@@ -335,13 +424,19 @@ function layoutAt(content: TextContent, width: number, height: number, ctx: Text
     });
     if (b < blocks.length - 1) top += paragraph.spaceAfter;
   });
-  return { ops, height: total, lineCount, brokeWords };
+  return { ops, height: total, lineCount, brokeWords, tooWide, maxLineWidth };
+}
+
+/** Width of a line without the letter spacing after its last character. */
+function visibleWidth(line: Line, paragraph: Paragraph): number {
+  return line.items.length ? line.width - spacingOf(paragraph).letter : line.width;
 }
 
 function emitLine(line: Line, paragraph: Paragraph, width: number, baseline: number, ops: (TextOp | LineOp)[]): void {
   const start = paragraph.indentLeft + (line.firstOfParagraph ? paragraph.indentFirstLine : 0);
   const avail = Math.max(0, width - start);
-  const free = avail - line.width;
+  const free = avail - visibleWidth(line, paragraph);
+  const spacing = spacingOf(paragraph);
   let x = start;
   let extraPerSpace = 0;
   const justify = paragraph.align === 'justify' && !line.lastOfParagraph && !line.hardBreak && line.spaces > 0;
@@ -350,7 +445,9 @@ function emitLine(line: Line, paragraph: Paragraph, width: number, baseline: num
   else if (paragraph.align === 'right') x += Math.max(0, free);
 
   // Consecutive segments with the same style become one operation (spaces
-  // included), except when justifying: then each word is placed alone.
+  // included), except when justifying or with word spacing: then each word
+  // is placed alone; with letter spacing, each character is.
+  const loneSpaces = justify || spacing.word !== 0 || spacing.letter !== 0;
   let open: { op: TextOp; style: ResolvedStyle; width: number } | null = null;
   const close = () => {
     if (!open) return;
@@ -362,36 +459,39 @@ function emitLine(line: Line, paragraph: Paragraph, width: number, baseline: num
     const segments = item.kind === 'word' ? item.segments : item.kind === 'space' ? [item.segment] : [];
     for (const segment of segments) {
       const isSpace = item.kind === 'space';
-      const advance = segment.width + (isSpace ? extraPerSpace : 0);
-      if (isSpace && justify) {
+      if (isSpace && loneSpaces) {
         close();
-        x += advance;
+        x += segment.width + extraPerSpace;
         continue;
       }
-      const current = open as { op: TextOp; style: ResolvedStyle; width: number } | null;
-      if (current && current.style === segment.style) {
-        current.op.text += segment.text;
-        current.width += segment.width;
-      } else {
-        close();
-        open = {
-          style: segment.style,
-          width: segment.width,
-          op: {
-            kind: 'text',
-            elementId: '',
-            matrix: IDENTITY,
-            opacity: 1,
-            x: clean(x),
-            y: clean(baseline),
-            text: segment.text,
-            font: segment.style.ref,
-            size: clean(segment.style.fontSize),
-            color: segment.style.color,
-          },
-        };
+      // with letter spacing every character is placed alone
+      const pieces = spacing.letter ? Array.from(segment.text).map((ch) => ({ text: ch, width: measure(ch, segment.style) + spacing.letter })) : [segment];
+      for (const piece of pieces) {
+        const current = open as { op: TextOp; style: ResolvedStyle; width: number } | null;
+        if (current && current.style === segment.style && !spacing.letter) {
+          current.op.text += piece.text;
+          current.width += piece.width;
+        } else {
+          close();
+          open = {
+            style: segment.style,
+            width: piece.width,
+            op: {
+              kind: 'text',
+              elementId: '',
+              matrix: IDENTITY,
+              opacity: 1,
+              x: clean(x),
+              y: clean(baseline),
+              text: piece.text,
+              font: segment.style.ref,
+              size: clean(segment.style.fontSize),
+              color: segment.style.color,
+            },
+          };
+        }
+        x += piece.width + (isSpace ? extraPerSpace : 0);
       }
-      x += advance;
     }
   }
   close();
@@ -417,57 +517,146 @@ function decorate(op: TextOp, style: ResolvedStyle, width: number, ops: (TextOp 
   if (style.strike) ops.push(line(op.y - metrics.ascent * unit * 0.3));
 }
 
+/** Wider than any page: an auto box never wraps. */
+const NO_WRAP = 1e7;
+
 /**
- * Lays out a text content inside a `width` × `height` box. With
- * overflow = shrink, every font size is reduced together (binary search)
- * until the text fits, but never below `minFontSize` for the base size.
+ * Lays out a text content in a `width` × `height` box; the font size is
+ * never changed (except fit, see layoutFit). Fixed: the text wraps inside
+ * the box (by word or by character). Auto height: it wraps too, and the
+ * box takes the text's height (anchored by `verticalAlign`). Auto: no wrapping, and the box takes the text's size,
+ * anchored in the given box by the first paragraph's alignment (left and
+ * justified grow to the right, center to both sides, right to the left)
+ * and by `verticalAlign` (top grows down, middle both ways, bottom up).
+ * Either way the ops are in the given box's coordinates.
  */
-export function layoutText(content: TextContent, width: number, height: number, overflow: Overflow, ctx: TextContext): TextLayout {
-  const run = (scale: number) => {
-    const styles = new StyleResolver(ctx.fonts, scale);
-    return { laid: layoutAt(content, width, height, ctx, styles), issues: styles.issues };
+export function layoutText(content: TextContent, width: number, height: number, options: TextBoxOptions, ctx: TextContext): TextLayout {
+  const styles = new StyleResolver(ctx.fonts);
+  const breakLongWords = options.breakLongWords ?? false;
+  const none = (): TextLayout => ({ ops: [], issues: [...styles.issues], height: 0, lineCount: 0, brokeWords: false, box: null, scale: 1 });
+
+  if (options.box === 'fixed' && options.fit) return layoutFit(content, width, height, options, ctx);
+
+  if (options.box === 'fixed') {
+    const laid = layoutAt(content, width, height, ctx, styles, options.wrap, breakLongWords);
+    if (!laid) return none();
+    const issues = [...styles.issues];
+    if (laid.tooWide) {
+      issues.push({ code: 'overflow', message: 'uma palavra é mais larga que a caixa' });
+    } else if (laid.height > height + 0.01) {
+      issues.push({ code: 'overflow', message: `o texto não cabe na caixa (${laid.lineCount} linha(s), ${round(laid.height)} pt de ${round(height)} pt)` });
+    }
+    return { ops: laid.ops, issues, height: laid.height, lineCount: laid.lineCount, brokeWords: laid.brokeWords, box: { x: 0, y: 0, width, height }, scale: 1 };
+  }
+
+  if (options.box === 'autoHeight') {
+    // the width stays and the text wraps; the height is the text's, placed by verticalAlign
+    const laid = layoutAt({ ...content, verticalAlign: 'top' }, width, 0, ctx, styles, options.wrap, breakLongWords);
+    if (!laid) return none();
+    const issues = [...styles.issues];
+    if (laid.tooWide) issues.push({ code: 'overflow', message: 'uma palavra é mais larga que a caixa' });
+    const boxHeight = laid.height;
+    const dy = content.verticalAlign === 'middle' ? (height - boxHeight) / 2 : content.verticalAlign === 'bottom' ? height - boxHeight : 0;
+    const ops = laid.ops.map((op): TextOp | LineOp =>
+      op.kind === 'text' ? { ...op, y: clean(op.y + dy) } : { ...op, y1: clean(op.y1 + dy), y2: clean(op.y2 + dy) }
+    );
+    return {
+      ops,
+      issues,
+      height: boxHeight,
+      lineCount: laid.lineCount,
+      brokeWords: laid.brokeWords,
+      box: { x: 0, y: clean(dy), width, height: clean(boxHeight) },
+      scale: 1,
+    };
+  }
+
+  // auto: measure without wrapping, then lay out at the text's own size
+  const measured = layoutAt(content, NO_WRAP, 0, ctx, new StyleResolver(ctx.fonts), 'word', false);
+  if (!measured) {
+    layoutAt(content, NO_WRAP, 0, ctx, styles, 'word', false); // collects the issues
+    return none();
+  }
+  const boxWidth = measured.maxLineWidth;
+  const boxHeight = measured.height;
+  const laid = layoutAt({ ...content, verticalAlign: 'top' }, boxWidth, boxHeight, ctx, styles, 'word', false)!;
+  const align = content.paragraphs[0]?.align ?? 'left';
+  const dx = align === 'center' ? (width - boxWidth) / 2 : align === 'right' ? width - boxWidth : 0;
+  const dy = content.verticalAlign === 'middle' ? (height - boxHeight) / 2 : content.verticalAlign === 'bottom' ? height - boxHeight : 0;
+  const ops = laid.ops.map((op): TextOp | LineOp =>
+    op.kind === 'text'
+      ? { ...op, x: clean(op.x + dx), y: clean(op.y + dy) }
+      : { ...op, x1: clean(op.x1 + dx), x2: clean(op.x2 + dx), y1: clean(op.y1 + dy), y2: clean(op.y2 + dy) }
+  );
+  return {
+    ops,
+    issues: [...styles.issues],
+    height: boxHeight,
+    lineCount: laid.lineCount,
+    brokeWords: false,
+    box: { x: clean(dx), y: clean(dy), width: clean(boxWidth), height: clean(boxHeight) },
+    scale: 1,
   };
-  const fits = (laid: Laid) => laid.height <= height + 0.01;
+}
 
-  let scale = 1;
-  let result = run(1);
-  if (!result.laid) return { ops: [], issues: result.issues, height: 0, lineCount: 0, scale: 1, brokeWords: false };
+/** Font sizes the schema allows: the fitted text stays within them. */
+const MIN_SIZE = 1;
+const MAX_SIZE = 400;
 
-  if (overflow.mode === 'shrink' && (!fits(result.laid) || result.laid.brokeWords)) {
-    const base = content.style.fontSize;
-    const minScale = Math.min(1, overflow.minFontSize / base);
-    const good = (laid: Laid) => fits(laid) && !laid.brokeWords;
-    let lo = minScale;
-    let hi = 1;
-    const atMin = run(minScale);
-    if (atMin.laid && good(atMin.laid)) {
-      // largest scale that still fits, to 0.01 pt of the base size
-      while ((hi - lo) * base > 0.01) {
-        const mid = (lo + hi) / 2;
-        const attempt = run(mid);
-        if (attempt.laid && good(attempt.laid)) lo = mid;
-        else hi = mid;
-      }
-      scale = Math.floor(lo * base * 100) / 100 / base;
-      result = run(scale);
-    } else {
-      scale = minScale;
-      result = atMin;
+function sizeRange(content: TextContent): { min: number; max: number } {
+  let min = content.style.fontSize;
+  let max = content.style.fontSize;
+  for (const p of content.paragraphs) {
+    for (const run of p.runs) {
+      const size = run.style?.fontSize;
+      if (size === undefined) continue;
+      min = Math.min(min, size);
+      max = Math.max(max, size);
     }
   }
+  return { min, max };
+}
 
-  const laid = result.laid!;
-  const issues = [...result.issues];
-  if (!fits(laid)) {
-    issues.push({
-      code: 'overflow',
-      message:
-        overflow.mode === 'shrink'
-          ? `o texto não cabe na caixa nem com a fonte no tamanho mínimo (${overflow.minFontSize} pt)`
-          : `o texto não cabe na caixa (${laid.lineCount} linha(s), ${round(laid.height)} pt de ${round(height)} pt)`,
-    });
+/**
+ * Fit: the text laid out in a box `1/scale` the size, then everything
+ * scaled up by `scale` — the same as scaling font sizes, spacing and
+ * indents together. The largest scale whose text fits (height, and no word
+ * sticking out) is found by bisection; the sizes stay within 1–400 pt.
+ */
+function layoutFit(content: TextContent, width: number, height: number, options: TextBoxOptions, ctx: TextContext): TextLayout {
+  const fixed: TextBoxOptions = { ...options, fit: false };
+  const at = (scale: number) => layoutText(content, width / scale, height / scale, fixed, ctx);
+  const fits = (laid: TextLayout, scale: number) => !laid.issues.some((i) => i.code === 'overflow') && laid.height * scale <= height + 0.01;
+  const range = sizeRange(content);
+  let lo = MIN_SIZE / range.min;
+  let hi = MAX_SIZE / range.max;
+  if (!(width > 0 && height > 0) || lo >= hi) return scaled(at(1), 1);
+  let best = at(lo);
+  if (!fits(best, lo)) return scaled(best, lo); // not even the smallest size fits: overflow, as it says
+  if (fits(at(hi), hi)) return scaled(at(hi), hi);
+  // bisection on a log scale (sizes from 1 to 400 pt span a wide range)
+  for (let i = 0; i < 30 && hi / lo > 1.0005; i++) {
+    const mid = Math.sqrt(lo * hi);
+    const laid = at(mid);
+    if (fits(laid, mid)) {
+      lo = mid;
+      best = laid;
+    } else {
+      hi = mid;
+    }
   }
-  return { ops: laid.ops, issues, height: laid.height, lineCount: laid.lineCount, scale, brokeWords: laid.brokeWords };
+  return scaled(best, lo);
+}
+
+function scaled(laid: TextLayout, scale: number): TextLayout {
+  const k = (n: number) => clean(n * scale);
+  const ops = laid.ops.map((op): TextOp | LineOp =>
+    op.kind === 'text'
+      ? { ...op, x: k(op.x), y: k(op.y), size: k(op.size) }
+      : { ...op, x1: k(op.x1), y1: k(op.y1), x2: k(op.x2), y2: k(op.y2), stroke: { ...op.stroke, width: k(op.stroke.width) } }
+  );
+  const box = laid.box && { x: k(laid.box.x), y: k(laid.box.y), width: k(laid.box.width), height: k(laid.box.height) };
+  return { ...laid, ops, height: k(laid.height), box, scale: Math.round(scale * 1e6) / 1e6 };
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

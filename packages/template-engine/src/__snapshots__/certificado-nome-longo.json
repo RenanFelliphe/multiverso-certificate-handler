@@ -62,13 +62,13 @@
         ],
         "opacity": 1,
         "x": 0,
-        "y": 11.6655,
+        "y": 14.7,
         "text": "Certificamos",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -83,14 +83,14 @@
           200
         ],
         "opacity": 1,
-        "x": 74.442454545,
-        "y": 11.6655,
+        "x": 96.525,
+        "y": 14.7,
         "text": "que",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -105,14 +105,14 @@
           200
         ],
         "opacity": 1,
-        "x": 98.889909091,
-        "y": 11.6655,
+        "x": 130.05,
+        "y": 14.7,
         "text": "Maria",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -127,14 +127,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 98.889909091,
-        "y1": 12.7765,
-        "x2": 132.219909091,
-        "y2": 12.7765,
+        "x1": 130.05,
+        "y1": 16.1,
+        "x2": 172.05,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -150,14 +150,14 @@
           200
         ],
         "opacity": 1,
-        "x": 141.113363636,
-        "y": 11.6655,
+        "x": 185.975,
+        "y": 14.7,
         "text": "Aparecida",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -172,14 +172,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 141.113363636,
-        "y1": 12.7765,
-        "x2": 201.107363636,
-        "y2": 12.7765,
+        "x1": 185.975,
+        "y1": 16.1,
+        "x2": 261.575,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -195,14 +195,14 @@
           200
         ],
         "opacity": 1,
-        "x": 210.000818182,
-        "y": 11.6655,
+        "x": 275.5,
+        "y": 14.7,
         "text": "dos",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -217,14 +217,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 210.000818182,
-        "y1": 12.7765,
-        "x2": 229.998818182,
-        "y2": 12.7765,
+        "x1": 275.5,
+        "y1": 16.1,
+        "x2": 300.7,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -240,14 +240,14 @@
           200
         ],
         "opacity": 1,
-        "x": 238.892272727,
-        "y": 11.6655,
+        "x": 314.625,
+        "y": 14.7,
         "text": "Santos",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -262,14 +262,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 238.892272727,
-        "y1": 12.7765,
-        "x2": 278.888272727,
-        "y2": 12.7765,
+        "x1": 314.625,
+        "y1": 16.1,
+        "x2": 365.025,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -285,14 +285,14 @@
           200
         ],
         "opacity": 1,
-        "x": 287.781727273,
-        "y": 11.6655,
+        "x": 378.95,
+        "y": 14.7,
         "text": "Cavalcante",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -307,14 +307,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 287.781727273,
-        "y1": 12.7765,
-        "x2": 354.441727273,
-        "y2": 12.7765,
+        "x1": 378.95,
+        "y1": 16.1,
+        "x2": 462.95,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -330,14 +330,14 @@
           200
         ],
         "opacity": 1,
-        "x": 363.335181818,
-        "y": 11.6655,
+        "x": 476.875,
+        "y": 14.7,
         "text": "de",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -352,14 +352,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 363.335181818,
-        "y1": 12.7765,
-        "x2": 376.667181818,
-        "y2": 12.7765,
+        "x1": 476.875,
+        "y1": 16.1,
+        "x2": 493.675,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -375,14 +375,14 @@
           200
         ],
         "opacity": 1,
-        "x": 385.560636364,
-        "y": 11.6655,
+        "x": 507.6,
+        "y": 14.7,
         "text": "Albuquerque",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -397,14 +397,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 385.560636364,
-        "y1": 12.7765,
-        "x2": 458.886636364,
-        "y2": 12.7765,
+        "x1": 507.6,
+        "y1": 16.1,
+        "x2": 600,
+        "y2": 16.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -420,14 +420,14 @@
           200
         ],
         "opacity": 1,
-        "x": 467.780090909,
-        "y": 11.6655,
+        "x": 0,
+        "y": 35.7,
         "text": "Figueiredo",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -442,14 +442,14 @@
           200
         ],
         "opacity": 1,
-        "x1": 467.780090909,
-        "y1": 12.7765,
-        "x2": 534.440090909,
-        "y2": 12.7765,
+        "x1": 0,
+        "y1": 37.1,
+        "x2": 84,
+        "y2": 37.1,
         "stroke": {
           "color": "#222222",
           "opacity": 1,
-          "width": 0.5555,
+          "width": 0.7,
           "style": "solid"
         }
       },
@@ -465,14 +465,14 @@
           200
         ],
         "opacity": 1,
-        "x": 542.222545455,
-        "y": 11.6655,
+        "x": 91.45,
+        "y": 35.7,
         "text": "concluiu",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -487,14 +487,14 @@
           200
         ],
         "opacity": 1,
-        "x": 594.445,
-        "y": 11.6655,
+        "x": 154.9,
+        "y": 35.7,
         "text": "o",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -509,14 +509,14 @@
           200
         ],
         "opacity": 1,
-        "x": 0,
-        "y": 28.3305,
+        "x": 169.35,
+        "y": 35.7,
         "text": "curso",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -531,14 +531,14 @@
           200
         ],
         "opacity": 1,
-        "x": 34.0026,
-        "y": 28.3305,
+        "x": 211.8,
+        "y": 35.7,
         "text": "Formação",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -553,14 +553,14 @@
           200
         ],
         "opacity": 1,
-        "x": 94.6692,
-        "y": 28.3305,
+        "x": 287.85,
+        "y": 35.7,
         "text": "Continuada",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -575,14 +575,14 @@
           200
         ],
         "opacity": 1,
-        "x": 168.6678,
-        "y": 28.3305,
+        "x": 380.7,
+        "y": 35.7,
         "text": "em",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -597,14 +597,14 @@
           200
         ],
         "opacity": 1,
-        "x": 189.3384,
-        "y": 28.3305,
+        "x": 406.35,
+        "y": 35.7,
         "text": "Inteligência",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -619,124 +619,14 @@
           200
         ],
         "opacity": 1,
-        "x": 276.669,
-        "y": 28.3305,
+        "x": 516,
+        "y": 35.7,
         "text": "Artificial",
         "font": {
           "family": "Mono",
           "variant": "bold"
         },
-        "size": 11.11,
-        "color": "#222222"
-      },
-      {
-        "kind": "text",
-        "elementId": "corpo",
-        "matrix": [
-          1,
-          0,
-          0,
-          1,
-          120,
-          200
-        ],
-        "opacity": 1,
-        "x": 350.6676,
-        "y": 28.3305,
-        "text": "Generativa",
-        "font": {
-          "family": "Mono",
-          "variant": "bold"
-        },
-        "size": 11.11,
-        "color": "#222222"
-      },
-      {
-        "kind": "text",
-        "elementId": "corpo",
-        "matrix": [
-          1,
-          0,
-          0,
-          1,
-          120,
-          200
-        ],
-        "opacity": 1,
-        "x": 424.6662,
-        "y": 28.3305,
-        "text": "Aplicada",
-        "font": {
-          "family": "Mono",
-          "variant": "bold"
-        },
-        "size": 11.11,
-        "color": "#222222"
-      },
-      {
-        "kind": "text",
-        "elementId": "corpo",
-        "matrix": [
-          1,
-          0,
-          0,
-          1,
-          120,
-          200
-        ],
-        "opacity": 1,
-        "x": 485.3328,
-        "y": 28.3305,
-        "text": "à",
-        "font": {
-          "family": "Mono",
-          "variant": "bold"
-        },
-        "size": 11.11,
-        "color": "#222222"
-      },
-      {
-        "kind": "text",
-        "elementId": "corpo",
-        "matrix": [
-          1,
-          0,
-          0,
-          1,
-          120,
-          200
-        ],
-        "opacity": 1,
-        "x": 499.3374,
-        "y": 28.3305,
-        "text": "Educação",
-        "font": {
-          "family": "Mono",
-          "variant": "bold"
-        },
-        "size": 11.11,
-        "color": "#222222"
-      },
-      {
-        "kind": "text",
-        "elementId": "corpo",
-        "matrix": [
-          1,
-          0,
-          0,
-          1,
-          120,
-          200
-        ],
-        "opacity": 1,
-        "x": 560.004,
-        "y": 28.3305,
-        "text": "Básica",
-        "font": {
-          "family": "Mono",
-          "variant": "bold"
-        },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {
@@ -752,13 +642,35 @@
         ],
         "opacity": 1,
         "x": 0,
-        "y": 44.9955,
-        "text": "com carga horária de 120 horas.",
+        "y": 56.7,
+        "text": "Generativa Aplicada à Educação Básica",
+        "font": {
+          "family": "Mono",
+          "variant": "bold"
+        },
+        "size": 14,
+        "color": "#222222"
+      },
+      {
+        "kind": "text",
+        "elementId": "corpo",
+        "matrix": [
+          1,
+          0,
+          0,
+          1,
+          120,
+          200
+        ],
+        "opacity": 1,
+        "x": 310.8,
+        "y": 56.7,
+        "text": " com carga horária de 120 horas.",
         "font": {
           "family": "Mono",
           "variant": "regular"
         },
-        "size": 11.11,
+        "size": 14,
         "color": "#222222"
       },
       {

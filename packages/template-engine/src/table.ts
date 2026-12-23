@@ -8,7 +8,10 @@
 import type { LineOp, RectOp, TextOp } from './drawList';
 import { IDENTITY, clean } from './geometry';
 import type { Stroke, TableCell, TableElement, TextContent } from './schema';
-import { layoutText, type TextContext, type TextIssue } from './text';
+import { layoutText, type TextBoxOptions, type TextContext, type TextIssue } from './text';
+
+/** A cell wraps by word; a word wider than the column breaks by character (the row only grows in height). */
+const CELL: TextBoxOptions = { box: 'fixed', wrap: 'word', breakLongWords: true };
 
 export interface TableLayout {
   ops: (TextOp | LineOp | RectOp)[];
@@ -60,7 +63,7 @@ export function layoutTable(table: TableElement, ctx: TextContext): TableLayout 
   // Height each cell needs.
   const needs = cells.map((cell) => {
     const pad = paddingOf(cell);
-    const laid = layoutText(contentOf(cell), Math.max(0, widthOf(cell) - 2 * pad), NO_WRAP_LIMIT, { mode: 'warn' }, ctx);
+    const laid = layoutText(contentOf(cell), Math.max(0, widthOf(cell) - 2 * pad), NO_WRAP_LIMIT, CELL, ctx);
     return laid.height + 2 * pad;
   });
 
@@ -100,7 +103,7 @@ export function layoutTable(table: TableElement, ctx: TextContext): TableLayout 
 
     if (cell.fill) fills.push({ ...base, kind: 'rect', x: clean(x), y: clean(y), width: clean(w), height: clean(h), fill: cell.fill, stroke: null });
 
-    const laid = layoutText(contentOf(cell), Math.max(0, w - 2 * pad), Math.max(0, h - 2 * pad), { mode: 'warn' }, ctx);
+    const laid = layoutText(contentOf(cell), Math.max(0, w - 2 * pad), Math.max(0, h - 2 * pad), CELL, ctx);
     for (const issue of laid.issues) if (issue.code !== 'overflow' && !issues.some((i) => i.message === issue.message)) issues.push(issue);
     for (const op of laid.ops) {
       if (op.kind === 'text') texts.push({ ...op, x: clean(op.x + x + pad), y: clean(op.y + y + pad) });

@@ -31,7 +31,7 @@ exatamente o que sai no PDF.**
 ### Dentro
 - Página: A4 retrato ou paisagem (§6.1); várias páginas por template.
 - Elementos: **fundo da página**, **imagem**, **texto**, **linha**,
-  **círculo/elipse**, **polígono regular** (3 a 12 lados), **tabela**
+  **círculo/elipse**, **polígono regular** (3 a 20 lados), **tabela**
   (com mesclar células), **grupo**.
 - Texto: fonte, tamanho, cor, negrito, itálico, sublinhado, tachado,
   alinhamento (esquerda/centro/direita/justificado), recuo (primeira
@@ -161,7 +161,7 @@ superior esquerdo), `rotation` (graus), `opacity` (0–1), `hidden`,
 
 | Tipo | Campos próprios |
 |---|---|
-| `text` | `paragraphs[]` → `runs[]` (`text` ou `variable`, com estilo do trecho); estilo base; `verticalAlign` (topo/meio/base); `overflow` (§9.2) |
+| `text` | `paragraphs[]` → `runs[]` (`text` ou `variable`, com estilo do trecho); estilo base; `verticalAlign` (topo/meio/base); `box` (`auto`/`autoHeight`/`fixed`), `wrap` (`word`/`char`) e `fitText` (§9.3) |
 | `image` | `assetId`, `fit` (preencher/caber/esticar), `keepAspect` |
 | `line` | pontos inicial e final, `stroke` |
 | `ellipse` | `fill`, `stroke` (círculo = elipse com largura = altura) |
@@ -265,12 +265,47 @@ do editor. Cada uma tem:
   versão do template.
 - Valor fixo alterado = template alterado → precisa publicar nova versão.
 
-### 9.3 Texto que não cabe
-Nomes e cursos variam de tamanho. Cada caixa de texto escolhe:
-- **Reduzir a fonte até caber** (padrão nas caixas com variáveis), com
-  tamanho mínimo configurável;
-- **Avisar** — o certificado daquele aluno é marcado com problema na
-  importação/prévia, como acontece hoje.
+### 9.3 Tamanho da caixa de texto
+Nomes e cursos variam de tamanho. **O tamanho da caixa só muda o tamanho
+da fonte no tamanho variável** (abaixo); fora dele, muda só a distribuição
+do texto. Cada caixa escolhe, como no Figma:
+- **Largura automática** (`box: auto`, padrão das caixas novas) — a caixa toma o
+  tamanho do texto inteiro, **sem quebrar a linha** (só as quebras
+  digitadas). Cresce a partir da âncora: na horizontal pelo alinhamento do
+  primeiro parágrafo (esquerda/justificado → para a direita; centro → para
+  os dois lados; direita → para a esquerda), na vertical pelo alinhamento
+  vertical (topo → para baixo; meio → para os dois lados; base → para
+  cima). No editor, a caixa se ajusta ao texto com os dados de exemplo; no
+  PDF, com os valores de cada aluno, sempre a partir da mesma âncora. Não
+  gera aviso de estouro. Um texto colado (ou a troca para este modo) que
+  deixaria a caixa mais larga que a página vira **altura automática** com
+  a largura da página.
+- **Altura automática** (`box: autoHeight`) — a largura fica, o texto
+  quebra a linha (`wrap`, abaixo) e a altura acompanha o texto, a partir
+  do alinhamento vertical. Não gera aviso de altura.
+- **Tamanho fixo** (`box: fixed`) — a caixa mantém o tamanho e o texto quebra a
+  linha dentro dela, conforme a **quebra de linha** (`wrap`):
+  - **Palavra** (`word`) — quebra entre palavras; no limite, fica uma
+    palavra por linha. Uma palavra mais larga que a caixa fica inteira e
+    sai dela (aviso de estouro).
+  - **Letra** (`char`, padrão dos textos novos) — quebra em qualquer
+    letra, até no meio da palavra; no limite, uma letra por linha.
+
+  Texto mais alto que a caixa gera **aviso de estouro**: o certificado
+  daquele aluno é marcado com problema na importação/prévia.
+- Redimensionar pelas alças (ou pelos campos do painel): mudar só a largura
+  deixa a caixa em **altura automática**; mudar a altura a torna **fixa**.
+- **Tamanho variável** (`fitText`, só com tamanho fixo) — o texto todo
+  (fontes, espaçamentos e recuos juntos) aumenta ou diminui para preencher
+  a caixa, entre 1 e 400 pt; os tamanhos guardados valem como proporção
+  entre os trechos.
+- Documento salvo antes desta opção (sem `box`) é lido como **Fixa /
+  Palavra**, que é como ele já era diagramado. A antiga opção "Se o texto
+  não couber" (reduzir a fonte até caber, tamanho mínimo) foi removida: ao
+  ler, ela é descartada, e um texto que antes encolhia passa a sair no
+  tamanho projetado (e avisar, se estourar a caixa).
+- Células de tabela quebram por palavra; palavra mais larga que a coluna
+  quebra por letra (a linha da tabela só cresce em altura).
 
 ### 9.4 Regras para publicar
 - O template precisa conter `{nome}` em pelo menos um texto (usado para

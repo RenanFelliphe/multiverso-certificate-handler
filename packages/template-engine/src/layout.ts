@@ -5,11 +5,11 @@
 
 import type { DocumentLayout, DrawOp, LayoutWarning, PageLayout, WarningCode } from './drawList';
 import type { FontProvider } from './fonts';
-import { IDENTITY, cleanMatrix, elementMatrix, fitImage, polygonPoints, type Matrix } from './geometry';
-import type { Element, Page, TemplateDocument } from './schema';
+import { IDENTITY, apply, clean, cleanMatrix, elementMatrix, fitImage, multiply, polygonPoints, rotate, type Matrix } from './geometry';
+import type { Element, Page, TemplateDocument, TextElement } from './schema';
 import { pageDimensions } from './schema';
 import { layoutTable } from './table';
-import { layoutText } from './text';
+import { layoutText, type TextContext } from './text';
 
 export interface AssetInfo {
   /** Natural size (pixels for images, points for a PDF background): only the proportion matters. */
@@ -61,7 +61,7 @@ export function layoutDocument(doc: TemplateDocument, options: LayoutOptions): D
             visit(el.children, matrix, opacity);
             break;
           case 'text': {
-            const laid = layoutText(el, el.width, el.height, el.overflow, ctx);
+            const laid = layoutText(el, el.width, el.height, { box: el.box, wrap: el.wrap, fit: el.fitText }, ctx);
             laid.ops.forEach(push);
             for (const issue of laid.issues) warn(el, issue.code, issue.message);
             break;
@@ -80,7 +80,11 @@ export function layoutDocument(doc: TemplateDocument, options: LayoutOptions): D
             }
             const box = { x: 0, y: 0, width: el.width, height: el.height };
             const rect = fitImage(el.fit, info, box);
-            push({ kind: 'image', elementId: el.id, matrix, opacity, assetId: el.assetId, ...rect, clip: el.fit === 'cover' ? box : null });
+            // mirrored around the box's center: the box (and its clip) stays where it is
+            const sx = el.flipX ? -1 : 1;
+            const sy = el.flipY ? -1 : 1;
+            const flipped = sx === 1 && sy === 1 ? matrix : cleanMatrix(multiply(matrix, [sx, 0, 0, sy, sx === 1 ? 0 : el.width, sy === 1 ? 0 : el.height]));
+            ops.push({ kind: 'image', elementId: el.id, matrix: flipped, opacity, assetId: el.assetId, ...rect, clip: el.fit === 'cover' ? box : null });
             break;
           }
           case 'line':
@@ -156,4 +160,63 @@ export function assetsUsed(doc: TemplateDocument): string[] {
     visit(page.elements);
   }
   return [...ids];
+}
+
+// ---------------------------------------------------------------------
+// Auto text boxes (design §9.3)
+// ---------------------------------------------------------------------
+
+type Frame = Pick<TextElement, 'x' | 'y' | 'width' | 'height'>;
+
+/**
+ * Frame an auto text box takes for these values (in its parent's
+ * coordinates): the text's own size, with the anchor (alignment) where it
+ * was — rotation included. Null when the text can't be measured (font not
+ * loaded) or the box is fixed.
+ */
+export function fitTextFrame(el: TextElement, ctx: TextContext): Frame | null {
+  if (el.box === 'fixed') return null;
+  const laid = layoutText(el, el.width, el.height, { box: el.box, wrap: el.wrap }, ctx);
+  if (!laid.box) return null;
+  const { x: bx, y: by, width, height } = laid.box;
+  // the new center, from the old one (the box rotates around its center)
+  const [dx, dy] = apply(rotate(el.rotation), bx + width / 2 - el.width / 2, by + height / 2 - el.height / 2);
+  const cx = el.x + el.width / 2 + dx;
+  const cy = el.y + el.height / 2 + dy;
+  return { x: clean(cx - width / 2), y: clean(cy - height / 2), width, height };
+}
+
+const sameFrame = (a: Frame, b: Frame) =>
+  Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.width - b.width) < 0.01 && Math.abs(a.height - b.height) < 0.01;
+
+/**
+ * The document with every auto text box fitted to its text (see
+ * fitTextFrame). Returns the same object when nothing changes.
+ */
+export function fitTextBoxes(doc: TemplateDocument, ctx: TextContext): TemplateDocument {
+  const fit = (elements: Element[]): Element[] => {
+    let changed = false;
+    const next = elements.map((el) => {
+      if (el.type === 'group') {
+        const children = fit(el.children);
+        if (children === el.children) return el;
+        changed = true;
+        return { ...el, children };
+      }
+      if (el.type !== 'text') return el;
+      const frame = fitTextFrame(el, ctx);
+      if (!frame || sameFrame(frame, el)) return el;
+      changed = true;
+      return { ...el, ...frame };
+    });
+    return changed ? next : elements;
+  };
+  let changed = false;
+  const pages = doc.pages.map((page) => {
+    const elements = fit(page.elements);
+    if (elements === page.elements) return page;
+    changed = true;
+    return { ...page, elements };
+  });
+  return changed ? { ...doc, pages } : doc;
 }
