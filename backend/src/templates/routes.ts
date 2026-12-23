@@ -38,6 +38,7 @@ import { idParam, isUuid } from '../catalog/input';
 import type { Db } from '../db';
 import { UserError } from '../errors';
 import type { FileStore } from '../fileStore';
+import { createLogo, createLogoGroup, deleteLogo, deleteLogoGroup, listLogoGroups, renameLogoGroup, reorderLogos, updateLogo } from './logos';
 import { prepareCertificate, renderPdf } from './render';
 import { dbResources } from './resources';
 import {
@@ -260,6 +261,60 @@ export function templatesRouter(db: Db, store: FileStore, upload: Multer): Route
     '/template-assets/:id/url',
     wrap(async (req, res) => {
       res.json(await assetUrl(db, store, idParam(req.params.id, 'imagem não encontrada')));
+    })
+  );
+
+  // Logo library ------------------------------------------------------
+  const groupId = (req: Request) => idParam(req.params.id, 'grupo de logos não encontrado');
+  const logoId = (req: Request) => idParam(req.params.id, 'logo não encontrado');
+  router.get(
+    '/logo-groups',
+    wrap(async (_req, res) => {
+      res.json({ items: await listLogoGroups(db) });
+    })
+  );
+  router.post(
+    '/logo-groups',
+    wrap(async (req, res) => {
+      res.status(201).json(await createLogoGroup(db, userOf(req), req.body));
+    })
+  );
+  router.patch(
+    '/logo-groups/:id',
+    wrap(async (req, res) => {
+      res.json(await renameLogoGroup(db, userOf(req), groupId(req), req.body));
+    })
+  );
+  router.delete(
+    '/logo-groups/:id',
+    wrap(async (req, res) => {
+      await deleteLogoGroup(db, userOf(req), groupId(req));
+      res.status(204).end();
+    })
+  );
+  router.put(
+    '/logo-groups/:id/order',
+    wrap(async (req, res) => {
+      res.json(await reorderLogos(db, userOf(req), groupId(req), req.body));
+    })
+  );
+  router.post(
+    '/logos',
+    wrap(async (req, res) => {
+      res.status(201).json(await createLogo(db, userOf(req), req.body));
+    })
+  );
+  router.patch(
+    '/logos/:id',
+    wrap(async (req, res) => {
+      res.json(await updateLogo(db, userOf(req), logoId(req), req.body));
+    })
+  );
+  router.delete(
+    '/logos/:id',
+    wrap(async (req, res) => {
+      await deleteLogo(db, userOf(req), logoId(req));
+      res.status(204).end();
     })
   );
 

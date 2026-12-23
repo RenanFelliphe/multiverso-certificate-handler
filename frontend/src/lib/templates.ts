@@ -149,6 +149,61 @@ export async function assetBytes(id: string): Promise<Blob> {
 }
 
 // ---------------------------------------------------------------------
+// Logo library: groups (a company or brand) with named logos (its
+// variations). A logo points to an uploaded image; templates use the image
+// itself, so changing or removing a logo never changes them.
+// ---------------------------------------------------------------------
+
+export interface LogoView {
+  id: string;
+  groupId: string;
+  name: string;
+  asset: AssetView;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LogoGroupView {
+  id: string;
+  name: string;
+  createdAt: string;
+  logos: LogoView[];
+}
+
+export function listLogoGroups(): Promise<LogoGroupView[]> {
+  return json<{ items: LogoGroupView[] }>("/api/logo-groups").then((r) => r.items);
+}
+
+export function createLogoGroup(name: string): Promise<LogoGroupView> {
+  return json("/api/logo-groups", jsonBody("POST", { name }));
+}
+
+export function renameLogoGroup(id: string, name: string): Promise<LogoGroupView> {
+  return json(`/api/logo-groups/${id}`, jsonBody("PATCH", { name }));
+}
+
+/** Every logo of the group, in the new order. */
+export function reorderLogos(groupId: string, logoIds: string[]): Promise<LogoGroupView> {
+  return json(`/api/logo-groups/${groupId}/order`, jsonBody("PUT", { logoIds }));
+}
+
+export async function deleteLogoGroup(id: string): Promise<void> {
+  await request(`/api/logo-groups/${id}`, { method: "DELETE" });
+}
+
+export function createLogo(input: { groupId: string; name: string; assetId: string }): Promise<LogoView> {
+  return json("/api/logos", jsonBody("POST", input));
+}
+
+export function updateLogo(id: string, patch: { name?: string; groupId?: string; assetId?: string }): Promise<LogoView> {
+  return json(`/api/logos/${id}`, jsonBody("PATCH", patch));
+}
+
+export async function deleteLogo(id: string): Promise<void> {
+  await request(`/api/logos/${id}`, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------
 // Fonts
 // ---------------------------------------------------------------------
 

@@ -233,15 +233,31 @@ export function FailureList({ title, items }: { title: string; items: { key: str
 export const fieldClass =
   "rounded-xl border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-100 focus:outline-none";
 
-/** Centered dialog; Escape or a click outside closes it. */
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** Centered dialog; Escape or a click outside closes it. With `onBack`, a
+ *  back arrow precedes the title and Escape goes back instead of closing. */
+export function Modal({
+  title,
+  onClose,
+  onBack,
+  heading,
+  children,
+  wide = false,
+}: {
+  title: string;
+  onClose: () => void;
+  onBack?: () => void;
+  /** Replaces the title text in the header (the title still names the dialog). */
+  heading?: ReactNode;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") (onBack ?? onClose)();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, onBack]);
 
   return (
     <div
@@ -251,9 +267,24 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/50 p-4 backdrop-blur-sm sm:items-center"
       onMouseDown={onClose}
     >
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-ink-200 px-6 py-4">
-          <h2 className="text-lg font-bold text-ink-900">{title}</h2>
+      <div className={`w-full ${wide ? "max-w-4xl" : "max-w-2xl"} rounded-2xl bg-white shadow-xl`} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-ink-200 px-6 py-4">
+          <div className="flex min-w-0 items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Voltar"
+                title="Voltar"
+                className="-ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-800"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+            )}
+            <h2 className="min-w-0 truncate text-lg font-bold text-ink-900">{heading ?? title}</h2>
+          </div>
           <button
             type="button"
             onClick={onClose}

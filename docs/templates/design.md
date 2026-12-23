@@ -348,6 +348,8 @@ certificates.template_version_id → versão exata usada no lote
 | `template_versions` | `id`, `template_id`, `version_number` (único por template), `document` jsonb (imutável), `page_size`, `page_count`, `notes`, `created_by/at` |
 | `template_assets` | `id`, `kind` (`image`\|`pdf_background`), `storage_path`, `mime`, `width_px`, `height_px`, `size_bytes`, `sha256` (evita duplicar), `uploaded_by/at` |
 | `fonts` | `id`, `family` (única), `source` (`builtin`\|`uploaded`), caminhos `regular/bold/italic/bold_italic`, `active`, `uploaded_by/at` |
+| `logo_groups` | biblioteca de logos: `id`, `name` (único, sem diferenciar maiúsculas), `created_by/at` — uma empresa ou marca |
+| `logos` | `id`, `group_id` → `logo_groups` (apagar o grupo apaga os logos), `asset_id` → `template_assets` (só `image`), `name` ("Padrão", "Sem texto", "Branco"…), `position` (ordem no grupo, definida arrastando os cards; logo novo ou movido entra no fim). O template usa a imagem, não o logo: renomear, trocar a imagem ou remover um logo não muda templates já feitos |
 | `courses` (+) | `template_id` → `templates` |
 | `editions` (+) | `template_id` → `templates`, opcional (substitui o do curso) |
 | `certificates` (+) | `template_version_id`, `page_count`; `source_data` e `printed_variables` já existem na migration inicial (§9.2) |
@@ -358,11 +360,42 @@ certificates.template_version_id → versão exata usada no lote
 - Limites: imagem 15 MB; até 10 páginas por template; até 300
   elementos por página.
 
+- Biblioteca de logos: "Ver logos" na lista de templates abre o modal para
+  criar, renomear e remover grupos e adicionar, renomear, substituir a
+  imagem, mover, copiar e remover logos. Os grupos aparecem como quadrados
+  num grid (até quatro logos de prévia); clicar num grupo abre os logos
+  dele (a seta no título volta, assim como Esc). A barra do topo filtra os
+  grupos enquanto se digita (pelo nome do grupo ou de um logo; Enter abre o
+  único resultado) e só cria um grupo com o nome digitado ao clicar em
+  **Criar grupo**, rolando até o grupo novo.
+  - Renomear: clicar no nome (do grupo, no título; ou do logo, no card)
+    vira um campo; Enter ou sair salva, Esc cancela.
+  - Cada logo é um card: prévia, nome, tamanho (px e bytes) e o menu ⋯
+    (Visualizar, Substituir imagem, Download, Mover para…, Copiar para…
+    outro grupo, Remover). Visualizar abre a imagem ampliada num modal, com zoom
+    (roda do mouse, + − 0, duplo clique), arrastar para mover e fundo
+    transparente (grade), claro ou escuro; fora do editor, clicar na prévia
+    também abre. O modal tem as mesmas ações do card (renomear clicando no
+    nome, Substituir, Download, Mover, Copiar, Remover e, no editor,
+    Inserir no template). Download baixa a imagem guardada com o nome do logo.
+    Copiar cria outro logo que usa a mesma imagem.
+  - Arrastar um card muda a ordem dos logos no grupo (salva ao soltar; Esc
+    cancela). A ordem vale também para a prévia do grupo no grid.
+  - "Adicionar logos" aceita vários arquivos de uma vez (seletor ou
+    arrastar); cada um vira um logo com o nome do arquivo, e um que falhe
+    não impede os outros.
+  - No editor, o menu **Inserir** tem **Imagem…** (o diálogo de imagens) e
+    **Logo…** (o mesmo modal; clicar na prévia de um logo insere).
+- Formatos de imagem: PNG, JPG, WEBP, AVIF e SVG. O PDF só embute PNG e
+  JPEG, então WEBP e AVIF viram PNG sem perda no envio (com transparência;
+  só o 1º quadro, se animado) e o SVG é rasterizado em PNG com o lado maior
+  em 3000 px. O asset guarda o nome original.
+
 ## 13. Permissões
 
-Admin e owner podem: criar, editar, publicar, duplicar, arquivar e
+Admin e owner podem: criar, editar, publicar, duplicar, arquivar, excluir e
 restaurar templates; vincular template a curso; enviar imagens e fontes.
-Todas as ações de publicar, vincular, arquivar e enviar fonte vão para o
+Todas as ações de publicar, vincular, arquivar, excluir e enviar fonte vão para o
 audit log.
 
 ## 14. Integração com o fluxo de certificados

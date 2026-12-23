@@ -89,7 +89,7 @@ export interface AssetView {
   lowResolution: boolean;
 }
 
-interface AssetRow {
+export interface AssetRow {
   id: string;
   kind: 'image' | 'pdf_background';
   mime: string;
@@ -103,7 +103,7 @@ interface AssetRow {
 
 const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : String(v));
 
-function assetView(row: AssetRow): AssetView {
+export function assetView(row: AssetRow): AssetView {
   return {
     id: row.id,
     kind: row.kind,

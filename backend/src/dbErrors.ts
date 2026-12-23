@@ -25,6 +25,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   course_sources_name_key_key: 'já existe uma origem com esse nome',
   programs_name_key_key: 'já existe um programa com esse nome',
   subject_areas_name_key_key: 'já existe uma área com esse nome',
+  logo_groups_name_unique: 'já existe um grupo de logos com esse nome',
 };
 
 function isPgError(err: unknown): err is PgErrorLike {

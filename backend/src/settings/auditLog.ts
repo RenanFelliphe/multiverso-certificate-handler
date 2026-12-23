@@ -82,6 +82,12 @@ export const ACTION_LABELS: Record<string, string> = {
   'template.archive': 'Template arquivado',
   'template.unarchive': 'Template desarquivado',
   'template_asset.upload': 'Imagem de template enviada',
+  'logo_group.create': 'Grupo de logos criado',
+  'logo_group.rename': 'Grupo de logos renomeado',
+  'logo_group.delete': 'Grupo de logos removido',
+  'logo.create': 'Logo adicionado',
+  'logo.update': 'Logo alterado',
+  'logo.delete': 'Logo removido',
   'font.upload': 'Fonte enviada',
   'font.activate': 'Fonte ativada',
   'font.deactivate': 'Fonte desativada',
@@ -107,6 +113,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   signing_batch: 'Lote de assinatura',
   template: 'Template',
   template_asset: 'Imagem de template',
+  logo_group: 'Grupo de logos',
+  logo: 'Logo',
   font: 'Fonte',
   tool_preset: 'Predefinição',
   export: 'Exportação',
@@ -219,6 +227,13 @@ const ENTITY_LOOKUP = `
       union all
       select t.name, null::uuid, false
         from public.templates t where a.entity = 'template' and t.id::text = a.entity_id
+      union all
+      select g.name, null::uuid, false
+        from public.logo_groups g where a.entity = 'logo_group' and g.id::text = a.entity_id
+      union all
+      select lg.name || ' · ' || l.name, null::uuid, false
+        from public.logos l join public.logo_groups lg on lg.id = l.group_id
+       where a.entity = 'logo' and l.id::text = a.entity_id
       union all
       select coalesce(nullif(u.full_name, ''), au.email), null::uuid, false
         from public.profiles u left join auth.users au on au.id = u.id

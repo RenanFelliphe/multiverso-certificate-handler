@@ -453,4 +453,110 @@ describe('templates', () => {
       assert.equal((await t.call(`/api/fonts/${ok.body.id}/files/heavy`, { token: admin })).status, 404);
     });
   });
+
+  // -------------------------------------------------------------------
+  describe('biblioteca de logos', () => {
+    it('grupos com variações: criar, renomear, mover, trocar imagem e remover sem apagar a imagem', async () => {
+      const image = await t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: 'logo.png', bytes: PNG, type: 'image/png' } }) });
+      const other = await t.call('/api/template-assets', {
+        method: 'POST',
+        token: admin,
+        body: form({ file: { name: 'branco.png', bytes: Buffer.concat([Buffer.from(PNG), Buffer.from([0])]), type: 'image/png' } }),
+      });
+      assert.notEqual(other.body.id, image.body.id);
+      const source = await PDFDocument.create();
+      source.addPage([842, 595]);
+      const pdf = await t.call('/api/template-assets', {
+        method: 'POST',
+        token: admin,
+        body: form({ file: { name: 'logo-fundo.pdf', bytes: await source.save(), type: 'application/pdf' } }),
+      });
+
+      const valley = await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: '  Rio Pomba   Valley ' } });
+      assert.equal(valley.status, 201, JSON.stringify(valley.body));
+      assert.deepEqual([valley.body.name, valley.body.logos], ['Rio Pomba Valley', []]);
+      assert.equal((await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: 'rio pomba valley' } })).status, 409);
+      assert.equal((await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: ' ' } })).status, 422);
+      const multiverso = await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: 'Multiverso' } });
+
+      const padrao = await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId: valley.body.id, name: 'Padrão', assetId: image.body.id } });
+      assert.equal(padrao.status, 201, JSON.stringify(padrao.body));
+      assert.deepEqual([padrao.body.name, padrao.body.groupId, padrao.body.asset.id, padrao.body.asset.width], ['Padrão', valley.body.id, image.body.id, 1]);
+      const branco = await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId: valley.body.id, name: 'Branco', assetId: image.body.id } });
+      assert.equal(branco.status, 201);
+      // a PDF background is not a logo; group and image must exist
+      assert.equal((await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId: valley.body.id, name: 'PDF', assetId: pdf.body.id } })).status, 422);
+      assert.equal((await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId: valley.body.id, name: 'X' } })).status, 422);
+      assert.equal(
+        (await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId: '00000000-0000-4000-8000-000000000000', name: 'X', assetId: image.body.id } })).status,
+        404
+      );
+
+      const list = await t.call('/api/logo-groups', { token: admin });
+      assert.deepEqual(
+        list.body.items.map((g: { name: string; logos: { name: string }[] }) => [g.name, g.logos.map((l) => l.name)]),
+        [
+          ['Multiverso', []],
+          ['Rio Pomba Valley', ['Padrão', 'Branco']],
+        ]
+      );
+
+      const swapped = await t.call(`/api/logos/${branco.body.id}`, { method: 'PATCH', token: admin, json: { assetId: other.body.id, name: 'Branco (fundo escuro)' } });
+      assert.deepEqual([swapped.body.name, swapped.body.asset.id], ['Branco (fundo escuro)', other.body.id]);
+      const moved = await t.call(`/api/logos/${branco.body.id}`, { method: 'PATCH', token: admin, json: { groupId: multiverso.body.id } });
+      assert.equal(moved.body.groupId, multiverso.body.id);
+      assert.equal((await t.call(`/api/logos/${branco.body.id}`, { method: 'PATCH', token: admin, json: { assetId: pdf.body.id } })).status, 422);
+
+      const renamed = await t.call(`/api/logo-groups/${valley.body.id}`, { method: 'PATCH', token: admin, json: { name: 'RPV' } });
+      assert.equal(renamed.body.name, 'RPV');
+      assert.equal((await t.call(`/api/logo-groups/${valley.body.id}`, { method: 'PATCH', token: admin, json: { name: 'multiverso' } })).status, 409);
+
+      assert.equal((await t.call(`/api/logos/${padrao.body.id}`, { method: 'DELETE', token: admin })).status, 204);
+      assert.equal((await t.call(`/api/logos/${padrao.body.id}`, { method: 'DELETE', token: admin })).status, 404);
+      assert.equal((await t.call(`/api/logo-groups/${multiverso.body.id}`, { method: 'DELETE', token: admin })).status, 204);
+      const [{ count }] = await t.db.query<{ count: number }>('select count(*)::int as count from public.logos');
+      assert.equal(count, 0);
+      // the images stay: templates may use them
+      assert.equal((await t.call(`/api/template-assets/${image.body.id}`, { token: admin })).status, 200);
+      assert.equal((await t.call(`/api/template-assets/${other.body.id}`, { token: admin })).status, 200);
+
+      const actions = await t.db.query<{ action: string }>(`select action from public.audit_log where entity in ('logo', 'logo_group') order by created_at, id`);
+      assert.ok(actions.some((a) => a.action === 'logo.update'));
+      assert.ok(actions.some((a) => a.action === 'logo_group.delete'));
+    });
+
+    it('logos: ordem por arrastar; novo e movido entram no fim; lista desatualizada é recusada', async () => {
+      const image = await t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: 'logo.png', bytes: PNG, type: 'image/png' } }) });
+      const a = await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: 'Ordem A' } });
+      const b = await t.call('/api/logo-groups', { method: 'POST', token: admin, json: { name: 'Ordem B' } });
+      const add = async (groupId: string, name: string) =>
+        (await t.call('/api/logos', { method: 'POST', token: admin, json: { groupId, name, assetId: image.body.id } })).body.id as string;
+      const [x, y, z] = [await add(a.body.id, 'X'), await add(a.body.id, 'Y'), await add(a.body.id, 'Z')];
+      const names = async (groupId: string) =>
+        ((await t.call('/api/logo-groups', { token: admin })).body.items as { id: string; logos: { name: string }[] }[])
+          .find((g) => g.id === groupId)!
+          .logos.map((l) => l.name);
+      assert.deepEqual(await names(a.body.id), ['X', 'Y', 'Z']);
+
+      const order = (groupId: string, logoIds: unknown) => t.call(`/api/logo-groups/${groupId}/order`, { method: 'PUT', token: admin, json: { logoIds } });
+      const sorted = await order(a.body.id, [z, x, y]);
+      assert.equal(sorted.status, 200, JSON.stringify(sorted.body));
+      assert.deepEqual(sorted.body.logos.map((l: { name: string }) => l.name), ['Z', 'X', 'Y']);
+      assert.deepEqual(await names(a.body.id), ['Z', 'X', 'Y']);
+
+      await add(a.body.id, 'W');
+      assert.deepEqual(await names(a.body.id), ['Z', 'X', 'Y', 'W']);
+      await add(b.body.id, 'B1');
+      await t.call(`/api/logos/${z}`, { method: 'PATCH', token: admin, json: { groupId: b.body.id } });
+      assert.deepEqual(await names(b.body.id), ['B1', 'Z']);
+
+      // missing, repeated or from another group: the list is stale
+      assert.equal((await order(a.body.id, [x, y])).status, 409);
+      assert.equal((await order(a.body.id, [x, x, y])).status, 409);
+      assert.equal((await order(a.body.id, [x, y, z])).status, 409);
+      assert.equal((await order(a.body.id, 'x')).status, 409);
+      const actions = await t.db.query<{ action: string }>(`select action from public.audit_log where action = 'logo_group.reorder'`);
+      assert.equal(actions.length, 1);
+    });
+  });
 });
