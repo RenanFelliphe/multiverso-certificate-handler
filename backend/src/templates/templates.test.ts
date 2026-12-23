@@ -451,6 +451,34 @@ describe('templates', () => {
       assert.equal(broken.status, 400);
     });
 
+    it('miniatura: WEBP pequeno, feito no upload ou no primeiro pedido; PDF não tem', async () => {
+      const big = await sharp({ create: { width: 1600, height: 800, channels: 4, background: { r: 10, g: 90, b: 200, alpha: 1 } } }).png().toBuffer();
+      const res = await t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: 'grande.png', bytes: big, type: 'image/png' } }) });
+      assert.equal(res.status, 201);
+      const [row] = await t.db.query<{ storage_path: string }>('select storage_path from public.template_assets where id = $1', [res.body.id]);
+      const thumbPath = row.storage_path.replace(/^images\//, 'thumbs/').replace(/\.png$/, '.webp');
+      assert.ok(t.templateStore.files.has(thumbPath), 'feita no upload');
+
+      const get = () => fetch(`${t.url}/api/template-assets/${res.body.id}/thumbnail`, { headers: { Authorization: `Bearer ${admin}` } });
+      const first = await get();
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('content-type'), 'image/webp');
+      assert.match(first.headers.get('cache-control') ?? '', /immutable/);
+      const meta = await sharp(Buffer.from(await first.arrayBuffer())).metadata();
+      assert.deepEqual([meta.format, meta.width, meta.height], ['webp', 320, 160]);
+
+      // an image sent before thumbnails existed: made on the first request
+      t.templateStore.files.delete(thumbPath);
+      assert.equal((await get()).status, 200);
+      assert.ok(t.templateStore.files.has(thumbPath), 'feita no primeiro pedido');
+
+      const pdf = await PDFDocument.create();
+      pdf.addPage([600, 400]);
+      const bg = await t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: 'fundo.pdf', bytes: Buffer.from(await pdf.save()), type: 'application/pdf' } }) });
+      const none = await fetch(`${t.url}/api/template-assets/${bg.body.id}/thumbnail`, { headers: { Authorization: `Bearer ${admin}` } });
+      assert.equal(none.status, 400);
+    });
+
     it('PDF guarda só a 1ª página; arquivo de outro tipo é recusado', async () => {
       const source = await PDFDocument.create();
       source.addPage([842, 595]);

@@ -11,6 +11,10 @@
 //
 // A logo points to an uploaded image: templates use the image itself, so
 // renaming, swapping or removing a logo doesn't change any template.
+//
+// The library shows thumbnails (small WEBP copies, Thumbnail.tsx), fetched
+// as they come into view; the original file is only fetched to enlarge,
+// download or insert a logo.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -32,6 +36,7 @@ import {
 } from "@/lib/templates";
 import { resources } from "./resources";
 import { useResourcesVersion } from "./useLayout";
+import { Thumbnail } from "./Thumbnail";
 
 type FileAction = { kind: "add"; groupId: string } | { kind: "replace"; logo: LogoView };
 type Run = (key: string, fn: () => Promise<unknown>) => Promise<boolean>;
@@ -102,11 +107,8 @@ export function LogoLibrary({ onClose, onPick }: { onClose: () => void; /** When
   const fileInput = useRef<HTMLInputElement>(null);
   const fileAction = useRef<FileAction | null>(null);
 
-  const load = () =>
-    listLogoGroups().then((list) => {
-      list.forEach((g) => g.logos.forEach((l) => resources.remember(l.asset)));
-      return list;
-    });
+  // only the list: the pictures come as thumbnails, as they show up
+  const load = () => listLogoGroups();
   const refresh = async () => setGroups(await load());
 
   useEffect(() => {
@@ -384,17 +386,11 @@ function GroupTile({ group, highlighted, onOpen }: { group: LogoGroupView; highl
             <span className="text-[11px] font-medium text-ink-400">Vazio</span>
           </span>
         ) : (
-          preview.map((logo) => {
-            const url = resources.asset(logo.asset.id)?.url;
-            return (
-              <span key={logo.id} className="flex min-h-0 items-center justify-center overflow-hidden p-1">
-                {url && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={url} alt="" className="max-h-full max-w-full object-contain" />
-                )}
-              </span>
-            );
-          })
+          preview.map((logo) => (
+            <span key={logo.id} className="flex min-h-0 items-center justify-center overflow-hidden p-1">
+              <Thumbnail assetId={logo.asset.id} alt="" className="max-h-full max-w-full object-contain" />
+            </span>
+          ))
         )}
       </span>
       <span className="flex items-center gap-2 border-t border-ink-100 px-3 py-2.5">
@@ -580,7 +576,12 @@ function LogoCard({
   "use no memo";
   const [confirming, setConfirming] = useState(false);
   const [viewing, setViewing] = useState(false);
+  /** The original file: fetched only to enlarge or download (the card shows the thumbnail). */
   const url = resources.asset(logo.asset.id)?.url;
+  const view = () => {
+    resources.remember(logo.asset);
+    setViewing(true);
+  };
   const key = `logo:${logo.id}`;
   const others = groups.filter((g) => g.id !== logo.groupId);
 
@@ -592,7 +593,7 @@ function LogoCard({
       a.download = `${logo.name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "logo"}.${logo.asset.mime === "image/jpeg" ? "jpg" : "png"}`;
       a.click();
     };
-    // already loaded for the preview (a local blob URL); otherwise fetched now
+    // already loaded to enlarge it (a local blob URL); otherwise fetched now
     if (url) return save(url);
     await run(key, async () => {
       const blob = await (await request(`/api/template-assets/${logo.asset.id}/file`)).blob();
@@ -604,12 +605,7 @@ function LogoCard({
 
   const preview = (
     <span className={`relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden ${checker}`}>
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt={logo.name} draggable={false} className="max-h-full max-w-full object-contain p-3" />
-      ) : (
-        <Spinner />
-      )}
+      <Thumbnail assetId={logo.asset.id} alt={logo.name} className="max-h-full max-w-full object-contain p-3" />
       {onPick && (
         <span className="absolute inset-0 flex items-center justify-center bg-brand-900/0 opacity-0 transition group-hover/preview:bg-brand-900/40 group-hover/preview:opacity-100">
           <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 shadow">Inserir</span>
@@ -630,7 +626,7 @@ function LogoCard({
           {preview}
         </button>
       ) : (
-        <button type="button" title="Visualizar" onClick={() => setViewing(true)} className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500">
+        <button type="button" title="Visualizar" onClick={view} className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500">
           {preview}
         </button>
       )}
@@ -663,7 +659,7 @@ function LogoCard({
           onRemove={() => setConfirming(true)}
           onReplace={onReplace}
           onDownload={() => void download()}
-          onView={() => setViewing(true)}
+          onView={view}
           onMove={(g) => void run(key, () => updateLogo(logo.id, { groupId: g.id }))}
           onCopy={(g) => void run(key, () => createLogo({ groupId: g.id, name: logo.name, assetId: logo.asset.id }))}
         />

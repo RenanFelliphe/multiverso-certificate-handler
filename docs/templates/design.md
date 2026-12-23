@@ -428,6 +428,12 @@ certificates.template_version_id → versão exata usada no lote
     não impede os outros.
   - No editor, o menu **Inserir** tem **Imagem…** (o diálogo de imagens) e
     **Logo…** (o mesmo modal; clicar na prévia de um logo insere).
+  - **Miniaturas:** a biblioteca nunca baixa os arquivos originais para
+    listar. Cada imagem tem uma cópia WEBP com o lado maior em 320 px
+    (`thumbs/{sha256}.webp`, `GET /api/template-assets/:id/thumbnail`, cache
+    de 7 dias no navegador), feita no envio; imagens antigas ganham a sua no
+    primeiro pedido. As miniaturas só são buscadas quando aparecem na tela
+    (6 por vez). O original só é baixado para ampliar, baixar ou inserir.
 - Formatos de imagem: PNG, JPG, WEBP, AVIF e SVG. O PDF só embute PNG e
   JPEG, então WEBP e AVIF viram PNG sem perda no envio (com transparência;
   só o 1º quadro, se animado) e o SVG é rasterizado em PNG com o lado maior

@@ -153,6 +153,11 @@ export async function assetBytes(id: string): Promise<Blob> {
   return (await request(`/api/template-assets/${id}/file`)).blob();
 }
 
+/** Small WEBP copy of an image (longest side 320 px), for lists such as the logo library. */
+export async function assetThumbnailBytes(id: string): Promise<Blob> {
+  return (await request(`/api/template-assets/${id}/thumbnail`)).blob();
+}
+
 // ---------------------------------------------------------------------
 // Logo library: groups (a company or brand) with named logos (its
 // variations). A logo points to an uploaded image; templates use the image

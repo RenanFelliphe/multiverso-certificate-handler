@@ -234,6 +234,8 @@ function EditorView({ store }: { store: EditorStore }) {
         <LogoLibrary
           onClose={() => setDialog(null)}
           onPick={(asset) => {
+            // the library only loaded its thumbnail: the page needs the file
+            resources.remember(asset);
             addElement(store, makeImage(asset));
             setDialog(null);
           }}

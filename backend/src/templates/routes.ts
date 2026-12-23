@@ -23,6 +23,7 @@
 //   POST  /api/template-assets                  multipart `file` (PNG, JPG, WEBP, AVIF, SVG or PDF)
 //   GET   /api/template-assets/:id              one asset
 //   GET   /api/template-assets/:id/file         the file itself (the editor draws it)
+//   GET   /api/template-assets/:id/thumbnail    small WEBP copy of an image (lists, logo library)
 //   GET   /api/template-assets/:id/url          signed link
 //
 //   GET    /api/logo-groups                     logo library: groups with their logos
@@ -70,12 +71,12 @@ import {
   updateTemplate,
 } from './service';
 import { certificateData } from './systemValues';
-import { assetFile, assetUrl, fontFile, fontFiles, getAsset, listAssets, listFonts, setFontActive, uploadAsset, uploadFont } from './uploads';
+import { assetFile, assetThumbnail, assetUrl, fontFile, fontFiles, getAsset, listAssets, listFonts, setFontActive, uploadAsset, uploadFont } from './uploads';
 
 /** Sends file bytes; assets and font files never change under the same id/path. */
-function sendFile(res: Response, file: { bytes: Uint8Array; mime: string }): void {
+function sendFile(res: Response, file: { bytes: Uint8Array; mime: string }, cache = 'private, max-age=3600'): void {
   res.setHeader('Content-Type', file.mime);
-  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('Cache-Control', cache);
   res.end(Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength));
 }
 
@@ -273,6 +274,13 @@ export function templatesRouter(db: Db, store: FileStore, upload: Multer): Route
     '/template-assets/:id/file',
     wrap(async (req, res) => {
       sendFile(res, await assetFile(db, store, idParam(req.params.id, 'imagem não encontrada')));
+    })
+  );
+  router.get(
+    '/template-assets/:id/thumbnail',
+    wrap(async (req, res) => {
+      // an asset never changes (same id, same file): the browser can keep it
+      sendFile(res, await assetThumbnail(db, store, idParam(req.params.id, 'imagem não encontrada')), 'private, max-age=604800, immutable');
     })
   );
   router.get(

@@ -2,6 +2,7 @@
 // Images, PDF backgrounds and fonts sent by admin/owner (design §6.2, §10,
 // §12). Files go to the `template-assets` bucket:
 //   images/{sha256}.png|jpg      backgrounds/{sha256}.pdf (1st page only)
+//   thumbs/{sha256}.webp         small copy of an image, for lists (logo library)
 //   fonts/uploaded/{fontId}/{variant}.ttf|otf
 // The same file sent twice is the same asset (sha256). WEBP, AVIF and SVG
 // are converted to PNG on upload (the PDF only embeds PNG and JPEG); the
@@ -168,6 +169,8 @@ export async function uploadAsset(db: Db, store: FileStore, user: Actor | null, 
   const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'pdf';
   const storagePath = `${kind === 'image' ? 'images' : 'backgrounds'}/${sha256}.${ext}`;
   await store.put(storagePath, stored, mime);
+  // best effort: if it fails here, the first request makes it
+  if (kind === 'image') await storeThumbnail(store, storagePath, stored).catch(() => undefined);
   const row = await db.tx(async (tx) => {
     const [inserted] = await tx.query<AssetRow>(
       `insert into public.template_assets (kind, storage_path, mime, original_name, width_px, height_px, size_bytes, sha256, uploaded_by)
@@ -355,6 +358,46 @@ export async function fontFile(db: Db, store: FileStore, id: string, variant: st
 }
 
 /** Bytes of an image or PDF background (the editor draws it). */
+// ---------------------------------------------------------------------
+// Thumbnails
+// ---------------------------------------------------------------------
+
+/** Longest side of a thumbnail (px): sharp on a 2× screen at the library's card size. */
+export const THUMBNAIL_PX = 320;
+
+/** Where an image's thumbnail is kept: thumbs/{sha256}.webp (assets never change, so neither does it). */
+const thumbnailPath = (storagePath: string) => storagePath.replace(/^images\//, 'thumbs/').replace(/\.[^./]+$/, '.webp');
+
+async function makeThumbnail(bytes: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(
+    await sharp(bytes).resize({ width: THUMBNAIL_PX, height: THUMBNAIL_PX, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, alphaQuality: 90 }).toBuffer()
+  );
+}
+
+/** Creates and stores the thumbnail of an image; returns it. */
+async function storeThumbnail(store: FileStore, storagePath: string, original?: Uint8Array): Promise<Uint8Array> {
+  const thumb = await makeThumbnail(original ?? (await store.get(storagePath)));
+  await store.put(thumbnailPath(storagePath), thumb, 'image/webp');
+  return thumb;
+}
+
+/**
+ * Small copy (WEBP, longest side THUMBNAIL_PX) of an image, for lists such
+ * as the logo library: a few KB instead of the original's MB. Made on upload;
+ * images sent before it existed get theirs on the first request.
+ */
+export async function assetThumbnail(db: Db, store: FileStore, id: string): Promise<{ bytes: Uint8Array; mime: string }> {
+  const asset = await getAsset(db, id);
+  if (asset.kind !== 'image') throw new UserError('só imagens têm miniatura', 400, 'no_thumbnail');
+  let bytes: Uint8Array;
+  try {
+    bytes = await store.get(thumbnailPath(asset.storagePath));
+  } catch {
+    bytes = await storeThumbnail(store, asset.storagePath);
+  }
+  return { bytes, mime: 'image/webp' };
+}
+
 export async function assetFile(db: Db, store: FileStore, id: string): Promise<{ bytes: Uint8Array; mime: string }> {
   const asset = await getAsset(db, id);
   return { bytes: await store.get(asset.storagePath), mime: asset.mime };
