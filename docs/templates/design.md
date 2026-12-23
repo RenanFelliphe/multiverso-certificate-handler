@@ -278,11 +278,11 @@ Nomes e cursos variam de tamanho. Cada caixa de texto escolhe:
 - Toda variável usada precisa existir e nenhuma composição pode ser
   circular.
 - O editor testa o layout com nomes/cursos longos de exemplo e avisa se
-  alguma caixa estoura com a opção "Avisar".
+  alguma caixa fixa estoura.
 
 ## 10. Fontes
 
-- **Lista fixa** com 10 famílias do Google Fonts (licença OFL, uso
+- **Lista fixa** com 11 famílias do Google Fonts (licença OFL, uso
   comercial e embutir em PDF permitidos):
 
 | Família | Estilo | Uso sugerido | Variações |
@@ -295,6 +295,7 @@ Nomes e cursos variam de tamanho. Cada caixa de texto escolhe:
 | Playfair Display | serifa de alto contraste | títulos ("CERTIFICADO") | todas |
 | Merriweather | serifa robusta | parágrafos formais | todas |
 | EB Garamond | serifa clássica | certificados tradicionais | todas |
+| Libre Baskerville | serifa transicional | parágrafos e títulos formais | todas |
 | Cinzel | serifa em capitulares (estilo romano) | títulos solenes | sem itálico |
 | Great Vibes | cursiva | nome do aluno, assinatura | só regular |
 

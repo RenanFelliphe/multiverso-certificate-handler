@@ -121,13 +121,13 @@ describe('templates', () => {
       );
     });
 
-    it('as 10 fontes fixas cadastradas, com os arquivos no repositório; variação ausente fica nula', async () => {
+    it('as 11 fontes fixas cadastradas, com os arquivos no repositório; variação ausente fica nula', async () => {
       const rows = await t.db.query<Record<string, string | null>>(
         `select family, source, regular_path, bold_path, italic_path, bold_italic_path from public.fonts order by lower(family)`
       );
       assert.deepEqual(
         rows.map((r) => r.family),
-        ['Cinzel', 'EB Garamond', 'Great Vibes', 'Lato', 'Merriweather', 'Montserrat', 'Open Sans', 'Playfair Display', 'Poppins', 'Raleway']
+        ['Cinzel', 'EB Garamond', 'Great Vibes', 'Lato', 'Libre Baskerville', 'Merriweather', 'Montserrat', 'Open Sans', 'Playfair Display', 'Poppins', 'Raleway']
       );
       for (const row of rows) {
         assert.equal(row.source, 'builtin');
@@ -148,7 +148,7 @@ describe('templates', () => {
   describe('carga do template padrão', () => {
     it('envia fontes e fundo, publica a versão 1 e vincula os cursos sem template; rodar de novo não duplica', async () => {
       const first = await seedTemplates(t.db, t.templateStore);
-      assert.deepEqual(first, { fontsUploaded: 35, templateCreated: true, coursesLinked: 1 });
+      assert.deepEqual(first, { fontsUploaded: 39, templateCreated: true, coursesLinked: 1 });
       assert.ok(t.templateStore.files.has('fonts/builtin/Montserrat-Regular.ttf'));
       assert.deepEqual(await seedTemplates(t.db, t.templateStore), { fontsUploaded: 0, templateCreated: false, coursesLinked: 0 });
 
@@ -402,7 +402,7 @@ describe('templates', () => {
       const off = await t.call(`/api/fonts/${ok.body.id}`, { method: 'PATCH', token: admin, json: { active: false } });
       assert.equal(off.body.active, false);
       const families = (await t.call('/api/fonts', { token: admin })).body.items.map((f: { family: string }) => f.family);
-      assert.equal(families.length, 10);
+      assert.equal(families.length, 11);
       assert.ok(!families.includes('Minha Fonte'));
       const items = (await t.call('/api/fonts', { token: admin })).body.items as { id: string; family: string; usedBy: number; variants: Record<string, boolean> }[];
       const montserrat = items.find((f) => f.family === 'Montserrat')!;
