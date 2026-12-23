@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
 import { formatPersonName, nameKey } from '../nameNormalizer';
 import { startTestApp, type TestApp } from '../testing/testApp';
 import { DEFAULT_TEMPLATE_NAME } from './defaultTemplate';
@@ -347,6 +348,37 @@ describe('templates', () => {
       assert.deepEqual(new Uint8Array(await file.arrayBuffer()), PNG);
       const none = await fetch(`${t.url}/api/template-assets/${first.body.id}/file`);
       assert.equal(none.status, 401);
+    });
+
+    it('WEBP, AVIF e SVG viram PNG no upload; o nome original fica', async () => {
+      // different colors, so each one is a new asset
+      const square = (g: number) => sharp({ create: { width: 40, height: 20, channels: 4, background: { r: 200, g, b: 0, alpha: 0.5 } } });
+      const files = [
+        { name: 'logo.webp', bytes: await square(0).webp().toBuffer(), type: 'image/webp', size: [40, 20] },
+        { name: 'logo.avif', bytes: await square(120).avif().toBuffer(), type: 'image/avif', size: [40, 20] },
+        {
+          name: 'logo.svg',
+          bytes: Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>'),
+          type: 'image/svg+xml',
+          size: [3000, 1500],
+        },
+      ];
+      for (const f of files) {
+        const res = await t.call('/api/template-assets', { method: 'POST', token: admin, body: form({ file: { name: f.name, bytes: f.bytes, type: f.type } }) });
+        assert.equal(res.status, 201, `${f.name}: ${JSON.stringify(res.body)}`);
+        assert.deepEqual([res.body.kind, res.body.mime, res.body.originalName, res.body.width, res.body.height], ['image', 'image/png', f.name, ...f.size]);
+        const [row] = await t.db.query<{ storage_path: string }>('select storage_path from public.template_assets where id = $1', [res.body.id]);
+        assert.match(row.storage_path, /\.png$/);
+        const meta = await sharp(t.templateStore.files.get(row.storage_path)!).metadata();
+        assert.deepEqual([meta.format, meta.hasAlpha], ['png', true]);
+      }
+
+      const broken = await t.call('/api/template-assets', {
+        method: 'POST',
+        token: admin,
+        body: form({ file: { name: 'quebrado.svg', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect'), type: 'image/svg+xml' } }),
+      });
+      assert.equal(broken.status, 400);
     });
 
     it('PDF guarda só a 1ª página; arquivo de outro tipo é recusado', async () => {

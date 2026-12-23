@@ -3,10 +3,13 @@
 // §12). Files go to the `template-assets` bucket:
 //   images/{sha256}.png|jpg      backgrounds/{sha256}.pdf (1st page only)
 //   fonts/uploaded/{fontId}/{variant}.ttf|otf
-// The same file sent twice is the same asset (sha256).
+// The same file sent twice is the same asset (sha256). WEBP, AVIF and SVG
+// are converted to PNG on upload (the PDF only embeds PNG and JPEG); the
+// asset keeps the original file name.
 
 import { createHash, randomUUID } from 'crypto';
 import fontkit from '@pdf-lib/fontkit';
+import sharp from 'sharp';
 import { EncryptedPDFError, PDFDocument } from 'pdf-lib';
 import { FONT_VARIANTS, type FontVariant } from '@certificados/template-engine';
 import type { AuthUser } from '../auth';
@@ -44,6 +47,33 @@ export function imageSize(bytes: Uint8Array): { mime: 'image/png' | 'image/jpeg'
     }
   }
   return null;
+}
+
+/** Longest side an SVG is rasterized to: sharp in print at logo sizes. */
+const SVG_RASTER_PX = 3000;
+
+/** WEBP, AVIF or SVG — formats the PDF can't embed, converted to PNG on upload. */
+function convertibleFormat(bytes: Uint8Array): 'webp' | 'avif' | 'svg' | null {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  if (b.length > 12 && b.toString('ascii', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('ascii', 8, 12))) return 'avif';
+  const head = b.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(head)) return 'svg';
+  return null;
+}
+
+/** WEBP/AVIF become a lossless PNG (transparency kept; first frame if animated);
+ *  an SVG is rasterized with its longest side at SVG_RASTER_PX. */
+async function toPng(bytes: Uint8Array, format: 'webp' | 'avif' | 'svg'): Promise<Uint8Array> {
+  try {
+    if (format !== 'svg') return new Uint8Array(await sharp(bytes).png().toBuffer());
+    const meta = await sharp(bytes).metadata();
+    const longest = Math.max(meta.width ?? 0, meta.height ?? 0) || 300;
+    const density = Math.min(72 * (SVG_RASTER_PX / longest), 50_000);
+    return new Uint8Array(await sharp(bytes, { density }).png().toBuffer());
+  } catch {
+    throw new UserError(`não foi possível ler a imagem ${format.toUpperCase()}`);
+  }
 }
 
 export interface AssetView {
@@ -100,12 +130,14 @@ export async function uploadAsset(db: Db, store: FileStore, user: Actor | null, 
   let width: number;
   let height: number;
   let stored: Uint8Array;
-  const image = imageSize(file.bytes);
+  const convertible = convertibleFormat(file.bytes);
+  const bytes = convertible ? await toPng(file.bytes, convertible) : file.bytes;
+  const image = imageSize(bytes);
   if (image) {
     if (image.width === 0 || image.height === 0) throw new UserError('imagem sem dimensões');
     ({ mime, width, height } = image);
     kind = 'image';
-    stored = file.bytes;
+    stored = bytes;
   } else if (Buffer.from(file.bytes.subarray(0, 5)).toString('latin1') === '%PDF-') {
     let source: PDFDocument;
     try {
@@ -126,7 +158,7 @@ export async function uploadAsset(db: Db, store: FileStore, user: Actor | null, 
     width = box.width;
     height = box.height;
   } else {
-    throw new UserError('envie uma imagem PNG ou JPG, ou um PDF');
+    throw new UserError('envie uma imagem (PNG, JPG, WEBP, AVIF ou SVG) ou um PDF');
   }
 
   const sha256 = createHash('sha256').update(stored).digest('hex');

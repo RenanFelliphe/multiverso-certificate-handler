@@ -126,7 +126,7 @@ N vezes e infla o arquivo.
 - Unidade interna: **pontos** (1 pt = 1/72 pol). A interface mostra mm.
 
 ### 6.2 Fundo da página
-Cada página pode ter um fundo: **imagem (PNG/JPG)** ou **PDF** (a
+Cada página pode ter um fundo: **imagem (PNG, JPG, WEBP, AVIF ou SVG)** ou **PDF** (a
 primeira página do PDF enviado). Fundo em PDF mantém a qualidade
 vetorial — é como o certificado atual funciona. Ajuste: preencher,
 caber ou esticar. O fundo não é selecionável na tela (evita arrastar
