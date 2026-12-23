@@ -108,7 +108,77 @@ describe('templates', () => {
       await assert.rejects(t.db.query('update public.templates set current_version_id = $2 where id = $1', [b.id, va.id]), /deste template/);
     });
 
-    it('certificado no lote exige a versão do template e o número de páginas', async () => {
+    it('excluir template publicado: some de vez; cursos, edições e certificados ficam sem o vínculo', async () => {
+      const created = await t.call('/api/templates', { method: 'POST', token: admin, json: { name: 'Para excluir' } });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const id = created.body.id as string;
+      await t.call(`/api/templates/${id}`, { method: 'PATCH', token: admin, json: { force: true, document: withName } });
+      const published = await t.call(`/api/templates/${id}/publish`, { method: 'POST', token: admin, json: {} });
+      assert.equal(published.status, 201, JSON.stringify(published.body));
+      const versionId = published.body.version.id as string;
+
+      // a course and an edition of their own use it; a certificate in signing was printed with it
+      const [course] = await t.db.query<{ id: string }>(
+        `insert into public.courses (name, name_key, default_hours, template_id) values ('Curso Excluir', 'curso excluir', 4, $1) returning id`,
+        [id]
+      );
+      const [edition] = await t.db.query<{ id: string }>(
+        `insert into public.editions (course_id, name, starts_on, ends_on, modality, city, instructors, template_id)
+         values ($1, 'Turma X', '2026-11-01', '2026-11-30', 'live_online', 'Cataguases', 'Ana', $2) returning id`,
+        [course.id, id]
+      );
+      const [student] = await t.db.query<{ id: string }>(
+        `insert into public.students (name, name_key, email) values ('Bruno Excluir', 'bruno excluir', 'bruno@exemplo.com') returning id`
+      );
+      const [batch] = await t.db.query<{ id: string }>(`insert into public.signing_batches default values returning id`);
+      const [certificate] = await t.db.query<{ id: string }>(
+        `insert into public.certificates (student_id, course_id, edition_id, completion_date, source_data) values ($1, $2, $3, '2026-11-30', '{}') returning id`,
+        [student.id, course.id, edition.id]
+      );
+      await t.db.query(
+        `update public.certificates
+            set status = 'in_signing', signing_batch_id = $2, batch_page = 1, printed_name = 'Bruno', printed_course = 'Curso Excluir',
+                printed_hours = 4, printed_date = '30/11/2026', registration_number = 1, registration_year = 2026,
+                template_version_id = $3, page_count = 1
+          where id = $1`,
+        [certificate.id, batch.id, versionId]
+      );
+
+      assert.equal((await t.call(`/api/templates/${id}`, { method: 'DELETE', token: admin })).status, 204);
+      assert.equal((await t.call(`/api/templates/${id}`, { token: admin })).status, 404);
+      assert.equal((await t.call(`/api/templates/${id}`, { method: 'DELETE', token: admin })).status, 404);
+      assert.equal((await t.db.query('select 1 from public.template_versions where template_id = $1', [id])).length, 0);
+      const [c] = await t.db.query<{ template_id: string | null }>('select template_id from public.courses where id = $1', [course.id]);
+      const [e] = await t.db.query<{ template_id: string | null }>('select template_id from public.editions where id = $1', [edition.id]);
+      const [cert] = await t.db.query<{ status: string; template_version_id: string | null; printed_name: string; page_count: number }>(
+        'select status, template_version_id, printed_name, page_count from public.certificates where id = $1',
+        [certificate.id]
+      );
+      assert.deepEqual([c.template_id, e.template_id], [null, null]);
+      assert.deepEqual([cert.status, cert.template_version_id, cert.printed_name, cert.page_count], ['in_signing', null, 'Bruno', 1]);
+
+      const [log] = await t.db.query<{ details: { name: string; courses: string[]; editions: number; certificates: number; versions: number } }>(
+        `select details from public.audit_log where action = 'template.delete' and entity_id = $1`,
+        [id]
+      );
+      assert.deepEqual(
+        [log.details.name, log.details.courses, log.details.editions, log.details.certificates, log.details.versions],
+        ['Para excluir', ['Curso Excluir'], 1, 1, 1]
+      );
+      // a version still can't be deleted on its own, nor swapped on a frozen certificate
+      const other = await t.call('/api/templates', { method: 'POST', token: admin, json: { name: 'Fica' } });
+      await t.call(`/api/templates/${other.body.id}`, { method: 'PATCH', token: admin, json: { force: true, document: withName } });
+      const kept = await t.call(`/api/templates/${other.body.id}/publish`, { method: 'POST', token: admin, json: {} });
+      await assert.rejects(t.db.query('delete from public.template_versions where id = $1', [kept.body.version.id]), /não pode ser alterada/);
+      await assert.rejects(
+        t.db.query('update public.certificates set template_version_id = $2 where id = $1', [certificate.id, kept.body.version.id]),
+        /a versão do template não muda/
+      );
+      // leaves no course without a template behind (the seed links those)
+      await t.db.query('update public.courses set template_id = $2 where id = $1', [course.id, other.body.id]);
+    });
+
+    it('certificado no lote exige o número de páginas', async () => {
       const [batch] = await t.db.query<{ id: string }>(`insert into public.signing_batches default values returning id`);
       await assert.rejects(
         t.db.query(

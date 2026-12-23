@@ -478,6 +478,34 @@ export async function setArchived(db: Db, user: AuthUser, id: string, archived: 
   return getTemplate(db, id);
 }
 
+/**
+ * Deletes the template for good, published or not (prisma/migrations/
+ * 20261231130000_template_delete.sql): the draft and every version go;
+ * courses and editions that used it are left without a template (they can't
+ * issue until another is chosen); certificates printed with it keep their
+ * text and signed PDF, only losing the link to the version.
+ */
+export async function deleteTemplate(db: Db, user: AuthUser, id: string): Promise<void> {
+  const found = await row(db, id);
+  await db.tx(async (tx) => {
+    const [usage] = await tx.query<{ courses: string[] | null; editions: number; certificates: number; versions: number }>(
+      `select (select array_agg(c.name order by c.name) from public.courses c where c.template_id = $1) as courses,
+              (select count(*)::int from public.editions e where e.template_id = $1) as editions,
+              (select count(*)::int from public.certificates c join public.template_versions v on v.id = c.template_version_id where v.template_id = $1) as certificates,
+              (select count(*)::int from public.template_versions v where v.template_id = $1) as versions`,
+      [id]
+    );
+    await tx.query('delete from public.templates where id = $1', [id]);
+    await audit(tx, user, 'template.delete', 'template', id, {
+      name: found.name,
+      versions: usage.versions,
+      courses: usage.courses ?? [],
+      editions: usage.editions,
+      certificates: usage.certificates,
+    });
+  });
+}
+
 // ---------------------------------------------------------------------
 // Course and edition links
 // ---------------------------------------------------------------------

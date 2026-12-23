@@ -332,13 +332,20 @@ certificates.template_version_id → versão exata usada no lote
 - **Histórico:** lista de versões com data/autor; "restaurar" copia uma
   versão antiga para o rascunho.
 - **Congelamento:** quando um certificado entra num lote, grava-se a
-  `template_version_id` junto do texto impresso. Mudanças futuras no
+  `template_version_id` (opcional: some se o template for excluído) junto
+  do texto impresso. Mudanças futuras no
   template não afetam certificados já emitidos.
 - **Edição simultânea:** sem tempo real. O rascunho tem um número de
   revisão; se duas pessoas salvarem por cima, a segunda recebe aviso de
   conflito e escolhe recarregar ou sobrescrever.
-- **Apagar:** template usado por algum curso ou certificado não pode ser
-  apagado — só **arquivado**.
+- **Arquivar ou excluir** (menu ⋯ da lista): arquivar tira o template da
+  lista e dá para desarquivar. **Excluir** apaga de vez, publicado ou não
+  (rascunho e todas as versões; pede para digitar o nome). Cursos e
+  edições que o usavam ficam sem template (não emitem até escolher outro);
+  certificados já emitidos guardam o texto e o PDF assinado e só perdem o
+  vínculo com a versão (o certificado não precisa saber com qual design foi
+  impresso). Um lote ainda em assinatura não consegue redesenhar o PDF
+  desses certificados. Migration `20261231130000_template_delete.sql`.
 
 ## 12. Modelo de dados (migration futura)
 

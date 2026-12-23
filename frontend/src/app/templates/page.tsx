@@ -1,33 +1,44 @@
 "use client";
 
 // Templates (docs/navegacao.md §3): name, courses that use each one, last
-// publication and actions — open the editor, duplicate, archive.
+// publication and actions (⋯ menu) — open the editor, duplicate, archive,
+// delete for good.
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell, PageBody, PageHeader } from "@/components/AppShell";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DuplicateDialog } from "@/components/template-editor/dialogs";
+import { LogoLibrary } from "@/components/template-editor/LogoLibrary";
 import { Alert, Button, Card, EmptyState, FormField, LoadingBlock, Modal, Pill, fieldClass } from "@/components/ui";
 import { RequireAuth } from "@/lib/auth";
 import { listCourses, type Course } from "@/lib/catalog";
-import { createTemplate, formatDate, listTemplates, setArchived, type TemplateSummary } from "@/lib/templates";
+import { createTemplate, deleteTemplate, formatDate, listTemplates, setArchived, type TemplateSummary } from "@/lib/templates";
 
 export default function TemplatesPage() {
   const [creating, setCreating] = useState(false);
+  const [logos, setLogos] = useState(false);
   return (
     <RequireAuth>
       <AppShell>
         <PageHeader
           title="Templates"
           description="Modelos dos certificados. Editar mexe só no rascunho; os cursos emitem com a última versão publicada do template deles."
-          actions={<Button onClick={() => setCreating(true)}>+ Novo template</Button>}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setLogos(true)}>
+                Ver logos
+              </Button>
+              <Button onClick={() => setCreating(true)}>+ Novo template</Button>
+            </div>
+          }
         />
         <PageBody>
           <TemplateList />
         </PageBody>
         {creating && <NewTemplateDialog onClose={() => setCreating(false)} />}
+        {logos && <LogoLibrary onClose={() => setLogos(false)} />}
       </AppShell>
     </RequireAuth>
   );
@@ -46,6 +57,7 @@ function TemplateList() {
   const [error, setError] = useState<string | null>(null);
   const [duplicating, setDuplicating] = useState<TemplateSummary | null>(null);
   const [archiving, setArchiving] = useState<TemplateSummary | null>(null);
+  const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -134,16 +146,13 @@ function TemplateList() {
                   <td className="px-3 py-3">
                     <StatusPill t={t} />
                   </td>
-                  <td className="px-5 py-3 text-right whitespace-nowrap">
-                    <Link href={`/templates/${t.id}`} className="rounded-lg px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-brand-50">
-                      Editar
-                    </Link>
-                    <button type="button" onClick={() => setDuplicating(t)} className="rounded-lg px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-brand-50">
-                      Duplicar
-                    </button>
-                    <button type="button" onClick={() => (t.archived ? void toggleArchive(t) : setArchiving(t))} className="rounded-lg px-2 py-1 text-sm font-semibold text-ink-600 hover:bg-ink-100">
-                      {t.archived ? "Desarquivar" : "Arquivar"}
-                    </button>
+                  <td className="px-5 py-3 text-right">
+                    <RowMenu
+                      template={t}
+                      onDuplicate={() => setDuplicating(t)}
+                      onArchive={() => (t.archived ? void toggleArchive(t) : setArchiving(t))}
+                      onDelete={() => setDeleting(t)}
+                    />
                   </td>
                 </tr>
               ))}
@@ -152,6 +161,35 @@ function TemplateList() {
         </Card>
       )}
       {duplicating && <DuplicateDialog template={duplicating} onClose={() => setDuplicating(null)} />}
+      {deleting && (
+        <ConfirmDialog
+          title={`Excluir “${deleting.name}”?`}
+          confirmLabel="Excluir de vez"
+          typeToConfirm={deleting.name}
+          onConfirm={async () => {
+            await deleteTemplate(deleting.id);
+            setDeleting(null);
+            setItems(null);
+            setReload((n) => n + 1);
+          }}
+          onClose={() => setDeleting(null)}
+        >
+          <p>
+            Apaga o template, o rascunho
+            {deleting.currentVersion
+              ? ` e ${deleting.currentVersion.number === 1 ? "a versão publicada" : `as ${deleting.currentVersion.number} versões publicadas`}`
+              : ""}
+            . Não dá para desfazer. Certificados já emitidos continuam como estão.
+          </p>
+          {(deleting.courses.length > 0 || deleting.editions > 0) && (
+            <Alert kind="warning">
+              {deleting.courses.length > 0 && <>Usado por {deleting.courses.map((c) => c.name).join(", ")}. </>}
+              {deleting.editions > 0 && <>{deleting.editions} edição(ões) têm este template próprio. </>}
+              Eles ficam sem template e não emitem certificados até você escolher outro.
+            </Alert>
+          )}
+        </ConfirmDialog>
+      )}
       {archiving && (
         <ConfirmDialog
           title={`Arquivar “${archiving.name}”?`}
@@ -160,8 +198,8 @@ function TemplateList() {
           onClose={() => setArchiving(null)}
         >
           <p>
-            Template não é apagado (pode ter certificados emitidos com ele): arquivado, ele sai da lista, não pode ser editado nem escolhido
-            para outros cursos.
+            Arquivado, o template sai da lista, não pode ser editado nem escolhido para outros cursos, e dá para desarquivar depois. Para
+            apagar de vez, use “Excluir”.
           </p>
           {archiving.courses.length > 0 && (
             <Alert kind="warning">
@@ -232,5 +270,103 @@ function NewTemplateDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** The ⋯ menu of a row: Editar, Duplicar, Arquivar/Desarquivar, Excluir.
+ *  Fixed-positioned so the table's horizontal scroll doesn't clip it. */
+function RowMenu({
+  template,
+  onDuplicate,
+  onArchive,
+  onDelete,
+}: {
+  template: TemplateSummary;
+  onDuplicate: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [style, setStyle] = useState<CSSProperties>({});
+  const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !trigger.current) return;
+    const r = trigger.current.getBoundingClientRect();
+    const width = 208;
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    // opens upward when there's no room below
+    setStyle(window.innerHeight - r.bottom < 220 ? { left, bottom: window.innerHeight - r.top + 4, width } : { left, top: r.bottom + 4, width });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100/70";
+  const pick = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  const icon = (d: string) => (
+    <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-ink-400" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path strokeLinecap="round" strokeLinejoin="round" d={d} />
+    </svg>
+  );
+
+  return (
+    <div ref={ref} className="inline-block">
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Ações de ${template.name}`}
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-ink-100 hover:text-ink-800 ${open ? "bg-ink-100 text-ink-800" : ""}`}
+      >
+        <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={3}>
+          <path strokeLinecap="round" d="M12 6.5h.01M12 12h.01M12 17.5h.01" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" style={style} className="fixed z-50 rounded-xl border border-ink-200 bg-white p-1.5 text-left shadow-lg">
+          <Link role="menuitem" href={`/templates/${template.id}`} className={item} onClick={() => setOpen(false)}>
+            {icon("m4 20 4-1 11-11a2.1 2.1 0 0 0-3-3L5 16l-1 4ZM14 7l3 3")} Editar
+          </Link>
+          <button role="menuitem" type="button" className={item} onClick={pick(onDuplicate)}>
+            {icon("M9 9h10v10H9zM5 15V5h10")} Duplicar
+          </button>
+          <button role="menuitem" type="button" className={item} onClick={pick(onArchive)}>
+            {icon("M4 7h16v3H4zM5 10v9h14v-9M10 14h4")} {template.archived ? "Desarquivar" : "Arquivar"}
+          </button>
+          <div className="my-1 border-t border-ink-100" />
+          <button role="menuitem" type="button" className={`${item} text-red-700 hover:bg-red-50`} onClick={pick(onDelete)}>
+            <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+            </svg>
+            Excluir
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

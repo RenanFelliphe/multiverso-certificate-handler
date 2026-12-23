@@ -91,6 +91,11 @@ export function setArchived(id: string, archived: boolean): Promise<TemplateDeta
   return json(`/api/templates/${id}/${archived ? "archive" : "unarchive"}`, { method: "POST" });
 }
 
+/** Deletes for good, published or not: the draft and every version. */
+export async function deleteTemplate(id: string): Promise<void> {
+  await request(`/api/templates/${id}`, { method: "DELETE" });
+}
+
 export function setCourseTemplate(courseId: string, templateId: string | null): Promise<{ templateId: string | null }> {
   return json(`/api/courses/${courseId}/template`, jsonBody("PUT", { templateId }));
 }

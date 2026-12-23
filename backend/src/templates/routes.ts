@@ -13,18 +13,28 @@
 //   POST  /api/templates/:id/restore/:versionId copies the version into the draft
 //   POST  /api/templates/:id/duplicate          { name?, versionId?, courseId? }
 //   POST  /api/templates/:id/archive | /unarchive
+//   DELETE /api/templates/:id                    deletes for good (draft and versions); courses/editions lose the link
 //   POST  /api/templates/preview                { document? | templateId (+versionId?), certificateId?, values?, row? } → PDF
 //
 //   PUT   /api/courses/:id/template             { templateId | null }
 //   PUT   /api/editions/:id/template            { templateId | null }
 //
 //   GET   /api/template-assets                  uploaded images and backgrounds
-//   POST  /api/template-assets                  multipart `file` (PNG, JPG or PDF)
+//   POST  /api/template-assets                  multipart `file` (PNG, JPG, WEBP, AVIF, SVG or PDF)
 //   GET   /api/template-assets/:id              one asset
 //   GET   /api/template-assets/:id/file         the file itself (the editor draws it)
 //   GET   /api/template-assets/:id/url          signed link
 //
-//   GET   /api/fonts?all=1                      families (all=1: inactive too)
+//   GET    /api/logo-groups                     logo library: groups with their logos
+//   POST   /api/logo-groups                     { name }
+//   PATCH  /api/logo-groups/:id                 { name }
+//   DELETE /api/logo-groups/:id                 removes the group and its logos (images stay)
+//   PUT    /api/logo-groups/:id/order           { logoIds }: every logo of the group, in the new order
+//   POST   /api/logos                           { groupId, name, assetId }
+//   PATCH  /api/logos/:id                       { name?, groupId?, assetId? }
+//   DELETE /api/logos/:id                       removes the logo (the image stays)
+//
+//   GET   /api/fonts?all=1                    families (all=1: inactive too)
 //   POST  /api/fonts                            multipart `family` + `regular`, `bold`, `italic`, `boldItalic`
 //   PATCH /api/fonts/:id                        { active }
 //   GET   /api/fonts/:id/files                  signed links of each variant
@@ -54,6 +64,7 @@ import {
   publishTemplate,
   restoreVersion,
   setArchived,
+  deleteTemplate,
   setCourseTemplate,
   setEditionTemplate,
   updateTemplate,
@@ -211,6 +222,13 @@ export function templatesRouter(db: Db, store: FileStore, upload: Multer): Route
     '/templates/:id/unarchive',
     wrap(async (req, res) => {
       res.json(await setArchived(db, userOf(req), templateId(req), false));
+    })
+  );
+  router.delete(
+    '/templates/:id',
+    wrap(async (req, res) => {
+      await deleteTemplate(db, userOf(req), templateId(req));
+      res.status(204).end();
     })
   );
 

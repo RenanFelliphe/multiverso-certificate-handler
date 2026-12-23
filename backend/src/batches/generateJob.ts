@@ -96,7 +96,7 @@ export function batchGenerateHandler(deps: BatchJobDeps): JobHandler<BatchGenera
         id: string;
         status: string;
         signing_batch_id: string | null;
-        template_version_id: string;
+        template_version_id: string | null;
         page_count: number;
         printed_variables: Record<string, string> | string;
       }>(
@@ -108,7 +108,7 @@ export function batchGenerateHandler(deps: BatchJobDeps): JobHandler<BatchGenera
       if (ids.some((id) => byId.get(id)?.status !== 'in_signing' || byId.get(id)?.signing_batch_id !== batchId)) {
         throw new UserError('o lote foi cancelado ou alterado enquanto o PDF era gerado', 409, 'batch_changed');
       }
-      const docs = await documentsOf(rows.map((r) => r.template_version_id));
+      const docs = await documentsOf(rows.flatMap((r) => (r.template_version_id ? [r.template_version_id] : [])));
 
       const pdf = await PDFDocument.create();
       pdf.setProducer('Certificados Multiverso');
@@ -117,18 +117,19 @@ export function batchGenerateHandler(deps: BatchJobDeps): JobHandler<BatchGenera
       let pages = 0;
       for (const id of ids) {
         const row = byId.get(id)!;
-        const doc = docs.get(row.template_version_id);
-        if (!doc) throw new Error(`versão do template ${row.template_version_id} não encontrada`);
-        const res = await resourcesOf(row.template_version_id, doc);
+        const versionId = row.template_version_id;
+        const doc = versionId ? docs.get(versionId) : undefined;
+        if (!doc || !versionId) throw new UserError('o template de um certificado do lote foi excluído; cancele o lote e gere de novo', 409, 'template_deleted');
+        const res = await resourcesOf(versionId, doc);
         const values = typeof row.printed_variables === 'string' ? JSON.parse(row.printed_variables) : row.printed_variables;
         const layout = layoutDocument(doc, { fonts: res.fonts, values: values ?? {}, assets: res.assets });
         if (layout.pages.length !== row.page_count) {
           throw new Error(`o certificado ${id} tem ${layout.pages.length} página(s); o lote registrou ${row.page_count}`);
         }
-        let embed = embeds.get(row.template_version_id);
+        let embed = embeds.get(versionId);
         if (!embed) {
           embed = new PdfEmbeds(pdf, res);
-          embeds.set(row.template_version_id, embed);
+          embeds.set(versionId, embed);
         }
         await paintPages(embed, layout.pages);
         pages += layout.pages.length;
