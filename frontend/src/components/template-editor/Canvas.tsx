@@ -27,6 +27,7 @@ import {
   cellAt,
   documentColors,
   expandRange,
+  layoutText,
   layoutTable,
   locate,
   moveElements,
@@ -48,11 +49,14 @@ import {
   type Rect,
   type ResizeHandle,
   type TableElement,
+  type TextElement,
   type TextContent,
 } from "@certificados/template-engine";
 import { PageDrawing } from "./SvgPage";
 import { resources } from "./resources";
 import { TextEditor } from "./TextEditor";
+import { ElementFormatBar, barPosition } from "./FormatBar";
+import { fixTextBox, limitTextWidth } from "./actions";
 import { useEditor, type EditorStore } from "./store";
 import { displayValues } from "./useLayout";
 
@@ -118,7 +122,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   const zoom = useEditor(store, (s) => s.zoom);
   const editingId = useEditor(store, (s) => s.editingId);
   const tableCell = useEditor(store, (s) => s.tableCell);
-  const show = useEditor(store, (s) => s.showValues);
+  const dragging = useEditor(store, (s) => s.dragging);
 
   const page = doc.pages[pageIndex];
   const pageLayout = layout.pages[pageIndex];
@@ -130,7 +134,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
   const z = zoom > 0 ? zoom : 1;
 
-  const values = useMemo(() => displayValues(doc, show), [doc, show]);
+  const values = useMemo(() => displayValues(doc), [doc]);
   const templateColors = useMemo(() => documentColors(doc), [doc]);
 
   // real height of the tables (rows grow with their content)
@@ -147,6 +151,14 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     // pageLayout changes when fonts arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, values, pageLayout]);
+  // variable size: the scale of the text being edited (fonts arriving change pageLayout)
+  const editingScale = useMemo(() => {
+    const found = editingId ? locate(page.elements, editingId) : null;
+    const el = found?.element;
+    if (!el || el.type !== "text" || !el.fitText || el.box !== "fixed") return 1;
+    return layoutText(el, el.width, el.height, { box: "fixed", wrap: el.wrap, fit: true }, { fonts: resources.provider, values }).scale;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, editingId, values, pageLayout]);
   const tableHeights = useMemo(() => new Map([...tables].map(([id, t]) => [id, t.layout.height])), [tables]);
 
   const overflowIds = useMemo(
@@ -155,11 +167,29 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   );
 
   // Fit when asked (zoom ≤ 0) -------------------------------------------
+  // The page and its margin must fit with no scrollbar: measured without
+  // the scrollbars showing now (they go away once it fits), rounded down,
+  // with a pixel to spare. While fitted, resizing the window or a side
+  // column fits again; any other zoom ends that.
+  const fitting = useRef(false);
+  const lastFit = useRef(0);
   useEffect(() => {
-    if (zoom > 0 || !scrollRef.current) return;
-    const box = scrollRef.current.getBoundingClientRect();
-    const fit = Math.max(0.1, Math.min((box.width - 2 * PAD) / W, (box.height - 2 * PAD) / H));
-    store.set({ zoom: Math.round(fit * 100) / 100 });
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => {
+      const width = el.offsetWidth - 2 * PAD - 1;
+      const height = el.offsetHeight - 2 * PAD - 1;
+      const z = Math.max(0.1, Math.floor(Math.min(width / W, height / H) * 1000) / 1000);
+      fitting.current = true;
+      lastFit.current = z;
+      if (store.getState().zoom !== z) store.set({ zoom: z });
+    };
+    const current = store.getState().zoom;
+    if (current > 0 && current !== lastFit.current) fitting.current = false;
+    if (current <= 0 || fitting.current) fit();
+    const observer = new ResizeObserver(() => fitting.current && fit());
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [zoom, W, H, store]);
 
   // Ctrl + wheel zoom around the pointer --------------------------------
@@ -333,7 +363,8 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         return;
       }
     }
-    if (e.shiftKey) {
+    // Shift or Ctrl (⌘ on Mac) adds to the selection; on a selected item, a click without dragging removes it
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
       if (sel.includes(target)) {
         startMove(e, sel, target);
         return;
@@ -393,7 +424,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     if (e.button !== 0) return;
     finishEditing();
     const start = toPage(e.clientX, e.clientY);
-    const additive = e.shiftKey;
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     const before = additive ? store.getState().selection : [];
     if (!additive) store.select([]);
     store.set({ tableCell: null });
@@ -436,9 +467,11 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         const r = (d.rotation * Math.PI) / 180;
         const du = dx * Math.cos(r) + dy * Math.sin(r);
         const dv = -dx * Math.sin(r) + dy * Math.cos(r);
-        const keep = d.el.type === "image" && d.el.keepAspect ? !ev.shiftKey : ev.shiftKey;
+        const keep = (d.el.type === "image" || d.el.type === "polygon") && d.el.keepAspect ? !ev.shiftKey : ev.shiftKey;
         const box = resizeBox(d.el, d.handle, du, dv, keep);
-        store.previewPage(() => updateElements(d.base, [d.id], (current) => applyBox(current, box)));
+        // resizing an automatic text box: only the width keeps the height automatic, anything else fixes it
+        const widthOnly = d.handle === "e" || d.handle === "w";
+        store.previewPage(() => updateElements(d.base, [d.id], (current) => fixTextBox(applyBox(current, box), widthOnly)));
       },
       () => store.endGesture()
     );
@@ -455,7 +488,8 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         const d = drag.current;
         if (!d || d.kind !== "rotate") return;
         const [px, py] = toPage(ev.clientX, ev.clientY);
-        let angle = (Math.atan2(py - d.center[1], px - d.center[0]) * 180) / Math.PI + 90;
+        // the handle hangs below the box: pointing straight down is 0°
+        let angle = (Math.atan2(py - d.center[1], px - d.center[0]) * 180) / Math.PI - 90;
         if (ev.shiftKey) angle = Math.round(angle / 15) * 15;
         else if (Math.abs(angle - Math.round(angle / 90) * 90) < 3) angle = Math.round(angle / 90) * 90;
         let local = angle - d.parentRotation;
@@ -517,6 +551,8 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     textOverlay = (
       <TextEditor
         key={el.id}
+        store={store}
+        elementId={el.id}
         content={el}
         matrix={worldMatrix(page, el.id)!}
         width={el.width}
@@ -524,8 +560,18 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         zoom={z}
         doc={doc}
         templateColors={templateColors}
-        onChange={(content: TextContent) =>
-          store.commitPage((p) => updateElements(p, [el.id], (cur) => ({ ...cur, paragraphs: content.paragraphs }) as Element), { coalesce: `text:${el.id}` })
+        boxOptions={{ box: el.box, wrap: el.wrap }}
+        scale={editingScale}
+        onChange={(content: TextContent, pasted?: boolean) =>
+          store.commitPage(
+            (p) =>
+              updateElements(p, [el.id], (cur) => {
+                const next = { ...cur, paragraphs: content.paragraphs } as Extract<Element, { type: "text" }>;
+                // a long text pasted doesn't make the box run off the page
+                return pasted ? limitTextWidth(next, W, { fonts: resources.provider, values }) : next;
+              }),
+            { coalesce: `text:${el.id}` }
+          )
         }
         onDone={() => store.set({ editingId: null })}
       />
@@ -548,6 +594,8 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
       textOverlay = (
         <TextEditor
           key={`${table.id}:${cell.row}:${cell.col}`}
+          store={store}
+          elementId={table.id}
           content={content}
           matrix={multiplyMatrix(worldMatrix(page, table.id)!, translate(x + pad, y + pad))}
           width={Math.max(4, w - 2 * pad)}
@@ -573,6 +621,24 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   const singleEl = single?.element ?? null;
   const singleLocked = Boolean(single && (single.element.locked || single.parents.some((g) => g.locked)));
   const singleMatrix = singleEl ? worldMatrix(page, singleEl.id) : null;
+
+  // a selected text shows the format bar right away (whole text); editing
+  // it (double click) switches the bar to the selected stretch. Hidden while
+  // the element is moved, resized or rotated; back on release.
+  if (!textOverlay && !editingId && !dragging && singleEl?.type === "text" && singleMatrix && !singleLocked) {
+    const el = singleEl;
+    textOverlay = (
+      <ElementFormatBar
+        content={el}
+        doc={doc}
+        templateColors={templateColors}
+        {...barPosition(singleMatrix, el.width, el.height, z)}
+        onChange={(fn, key) =>
+          store.commitPage((p) => updateElements(p, [el.id], (cur) => fn(cur as TextElement) as Element), key ? { coalesce: `bar:${key}:${el.id}` } : {})
+        }
+      />
+    );
+  }
   const multiBox =
     selection.length > 1 ? unionRects(selection.map((id) => pageBounds(page, id)).filter((b): b is Rect => b !== null)) : null;
 
@@ -670,8 +736,10 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
                     );
                   })}
                 {(() => {
-                  const [tx, ty] = apply(singleMatrix, singleEl.width / 2, 0);
-                  const [rx, ry] = apply(singleMatrix, singleEl.width / 2, -22 / z);
+                  // below the box: above it sits the text format bar
+                  const bottom = singleEl.type === "group" ? singleEl.height : hitBox(singleEl, tableHeights).y + hitBox(singleEl, tableHeights).height;
+                  const [tx, ty] = apply(singleMatrix, singleEl.width / 2, bottom);
+                  const [rx, ry] = apply(singleMatrix, singleEl.width / 2, bottom + 22 / z);
                   return (
                     <>
                       <line x1={tx} y1={ty} x2={rx} y2={ry} stroke="#22857e" strokeWidth={1 / z} pointerEvents="none" />

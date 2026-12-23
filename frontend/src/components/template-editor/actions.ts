@@ -3,13 +3,16 @@
 
 import {
   LIMITS,
+  PAGE_SIZES,
   alignElements,
   cloneWithNewIds,
   distributeElements,
   duplicateElements,
+  fitTextFrame,
   groupElements,
   locate,
   moveElements,
+  pageBounds,
   pageDimensions,
   removeElements,
   reorderElements,
@@ -23,9 +26,42 @@ import {
   type ReorderMode,
   type TableElement,
   type TemplateDocument,
+  type TextBox,
+  type TextContext,
 } from "@certificados/template-engine";
 import type { AssetView } from "@/lib/templates";
 import { newId, type EditorStore } from "./store";
+
+/** Changes the paper size of every page; warns about items left outside it. */
+export function setPageSize(store: EditorStore, pageSize: TemplateDocument["pageSize"]) {
+  const doc = store.getState().doc;
+  if (pageSize === doc.pageSize) return;
+  const next = { ...doc, pageSize };
+  store.commit(next);
+  const { width, height } = PAGE_SIZES[pageSize];
+  const outside = next.pages.reduce(
+    (n, p) =>
+      n +
+      p.elements.filter((el) => {
+        const b = pageBounds(p, el.id);
+        return b && (b.x < -0.5 || b.y < -0.5 || b.x + b.width > width + 0.5 || b.y + b.height > height + 0.5);
+      }).length,
+    0
+  );
+  if (outside) store.notify(`${outside} item(ns) ficaram fora da página com a nova orientação.`);
+}
+
+/** Background of the current page (null removes it). */
+export function setPageBackground(store: EditorStore, background: Page["background"]) {
+  store.commitPage((p) => ({ ...p, background }));
+}
+
+/** A new background from the picker: keeps the current fit, else PDF stretches and images cover. */
+export function pickPageBackground(store: EditorStore, asset: AssetView) {
+  const fit = store.page.background?.fit ?? (asset.kind === "pdf_background" ? "stretch" : "cover");
+  setPageBackground(store, { assetId: asset.id, fit });
+  if (asset.lowResolution && asset.kind !== "pdf_background") store.notify("Resolução baixa para fundo: o recomendado é 3508 × 2480 px (300 dpi).");
+}
 
 export const DEFAULT_STYLE = { fontFamily: "Montserrat", fontSize: 18, color: "#333333", bold: false, italic: false, underline: false, strike: false };
 const PARAGRAPH = { align: "left" as const, indentFirstLine: 0, indentLeft: 0, lineHeight: 1.2, spaceAfter: 0 };
@@ -66,9 +102,49 @@ export const makeText = (c: { x: number; y: number }): Element => ({
   type: "text",
   style: { ...DEFAULT_STYLE },
   verticalAlign: "top",
-  overflow: { mode: "shrink", minFontSize: 6 },
+  // new texts: variable box (takes the text's size, fitted when committed —
+  // see fitTextBoxes); made fixed, it breaks lines by character
+  box: "auto",
+  wrap: "char",
   paragraphs: [{ ...PARAGRAPH, align: "center", runs: [{ text: "Texto" }] }],
 });
+
+/** A variable text box whose size the user sets becomes fixed (other elements unchanged). */
+/**
+ * A text box resized by hand (handles, width/height fields), as in Figma:
+ * changing only the width keeps the height automatic (the text wraps at
+ * the new width); changing the height fixes the size.
+ */
+export const fixTextBox = (el: Element, widthOnly = false): Element => {
+  if (el.type !== "text" || el.box === "fixed") return el;
+  return { ...el, box: widthOnly ? "autoHeight" : "fixed" };
+};
+
+type TextEl = Extract<Element, { type: "text" }>;
+
+/**
+ * A width-automatic text wider than the page (a long text pasted, or a box
+ * switched to automatic width) doesn't run off: it takes the page's width
+ * and grows in height instead, wrapping (automatic height), from the left
+ * edge of the page (nested in a rotated group, the page width is approximate).
+ */
+export function limitTextWidth(el: TextEl, pageWidth: number, ctx: TextContext): TextEl {
+  if (el.box !== "auto") return el;
+  const frame = fitTextFrame(el, ctx);
+  if (!frame || frame.width <= pageWidth) return el;
+  // as wide as the page: it starts at the page's left edge
+  return { ...el, box: "autoHeight", width: pageWidth, x: 0 };
+}
+
+/**
+ * Switches a text box's sizing mode. Automatic width runs the page-width
+ * limit; the other two keep the current size (automatic height then
+ * adjusts only the height). Variable font size needs a fixed box.
+ */
+export function withTextBox(el: TextEl, box: TextBox, pageWidth: number, ctx: TextContext): TextEl {
+  const next: TextEl = { ...el, box, fitText: box === "fixed" ? el.fitText : false };
+  return box === "auto" ? limitTextWidth(next, pageWidth, ctx) : next;
+}
 
 export const makeLine = (c: { x: number; y: number }): Element => ({
   ...common("Linha", c.x - 100, c.y, 200, 0),
@@ -86,9 +162,10 @@ export const makeEllipse = (circle: boolean) => (c: { x: number; y: number }): E
 });
 
 export const makePolygon = (sides: number) => (c: { x: number; y: number }): Element => ({
-  ...common(sides === 3 ? "Triângulo" : `Polígono (${sides} lados)`, c.x - 50, c.y - 50, 100, 100),
+  ...common(sides === 3 ? "Triângulo" : sides === 4 ? "Quadrado" : `Polígono (${sides} lados)`, c.x - 50, c.y - 50, 100, 100),
   type: "polygon",
   sides,
+  keepAspect: true,
   fill: { color: "#c4de8b", opacity: 1 },
   stroke: null,
 });

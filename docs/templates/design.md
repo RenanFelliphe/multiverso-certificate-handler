@@ -491,8 +491,21 @@ audit log.
   alinhar/distribuir e zoom.
 - **Direita:** propriedades do que está selecionado (muda conforme o tipo);
   sem seleção, propriedades da página (tamanho, fundo).
+- **Formatação de texto:** pela barra sobre o texto ou pelo painel da
+  direita — os dois ficam sempre de acordo. A barra aparece **ao
+  selecionar** o texto (um clique) e então vale para o texto todo; com o
+  texto em edição (clique duplo), vale para o trecho selecionado. No painel, sem trecho selecionado, fonte, tamanho, cor, negrito/itálico/
+  sublinhado/tachado valem para o **texto todo**, inclusive trechos que
+  tinham estilo próprio naquela propriedade. Clicando duas vezes no texto
+  e selecionando um trecho, a seção passa a "trecho selecionado" e vale só
+  para ele. Parágrafo (alinhamento, recuos, entrelinha) vale para o texto
+  todo. Variáveis entram pela barra sobre o texto (no cursor durante a
+  edição, ou no fim do texto). Na célula de tabela em edição, o mesmo vale para o
+  trecho selecionado da célula.
 - **Seletor de cor:** área de cor + matiz + opacidade, campo HEX, cores
-  recentes e "cores deste template".
+  recentes, "cores deste template" e conta-gotas (copia a cor de qualquer
+  ponto da tela, como um elemento já existente; API `EyeDropper` do
+  navegador — Chrome/Edge; o botão some onde ela não existe).
 
 ### Atalhos
 | Ação | Atalho |

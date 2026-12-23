@@ -5,6 +5,7 @@
 // (T9), and the save conflict (design §11).
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { FONT_VARIANTS, type FontVariant, type TemplateDocument } from "@certificados/template-engine";
 import { Alert, Button, FileDrop, FormField, LoadingBlock, Modal, Pill, fieldClass } from "@/components/ui";
@@ -71,7 +72,7 @@ export function AssetPicker({
     setError(null);
     try {
       const asset = await uploadAsset(file);
-      if (!allowPdf && asset.kind !== "image") throw new Error("Para imagem, envie PNG ou JPG. PDF só como fundo da página.");
+      if (!allowPdf && asset.kind !== "image") throw new Error("Para imagem, envie PNG, JPG, WEBP, AVIF ou SVG. PDF só como fundo da página.");
       resources.remember(asset);
       onPick(asset);
     } catch (err) {
@@ -85,9 +86,9 @@ export function AssetPicker({
     <Modal title={title} onClose={onClose}>
       <div className="space-y-4">
         <FileDrop
-          accept={allowPdf ? ".png,.jpg,.jpeg,.pdf" : ".png,.jpg,.jpeg"}
+          accept={allowPdf ? ".png,.jpg,.jpeg,.webp,.avif,.svg,.pdf" : ".png,.jpg,.jpeg,.webp,.avif,.svg"}
           label={uploading ? "Enviando…" : "Enviar arquivo"}
-          hint={`${allowPdf ? "PNG, JPG ou PDF (só a 1ª página)" : "PNG ou JPG"}, até 15 MB. Para fundo, use pelo menos 300 dpi (A4 = 3508 × 2480 px).`}
+          hint={`${allowPdf ? "PNG, JPG, WEBP, AVIF, SVG ou PDF (só a 1ª página)" : "PNG, JPG, WEBP, AVIF ou SVG"}, até 15 MB. Para fundo, use pelo menos 300 dpi (A4 = 3508 × 2480 px).`}
           disabled={uploading}
           onFiles={([file]) => void upload(file)}
         />
@@ -183,8 +184,11 @@ export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string)
     }
   };
 
-  return (
-    <Modal title="Enviar fonte" onClose={onClose}>
+  // portal: opened from the floating text bar, whose ancestors may be
+  // transformed (a fixed overlay would be trapped there). React events still
+  // bubble through the opener, so a click here does not end the text edit.
+  return createPortal(
+    <Modal title="Adicionar fonte" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <FormField label="Nome da família">
           <input className={`${fieldClass} w-full`} value={family} maxLength={80} onChange={(e) => setFamily(e.target.value)} placeholder="Ex.: Minha Fonte" />
@@ -208,14 +212,15 @@ export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string)
         {error && <Alert kind="error">{error}</Alert>}
         <div className="flex gap-3">
           <Button onClick={() => void send()} loading={busy} disabled={family.trim().length < 2 || !files.regular}>
-            Enviar fonte
+            Adicionar fonte
           </Button>
           <Button variant="secondary" onClick={onClose}>
             Cancelar
           </Button>
         </div>
       </div>
-    </Modal>
+    </Modal>,
+    document.body
   );
 }
 

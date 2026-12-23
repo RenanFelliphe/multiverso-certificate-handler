@@ -36,6 +36,8 @@ export const TplParagraph = Paragraph.extend({
               `padding-left:${p.indentLeft}px`,
               `line-height:${p.lineHeight}`,
               `margin:0 0 ${p.spaceAfter}px 0`,
+              `letter-spacing:${p.letterSpacing ?? 0}px`,
+              `word-spacing:${p.wordSpacing ?? 0}px`,
             ].join(";"),
           };
         },
@@ -193,4 +195,91 @@ export function plainText(content: TextContent): string {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---------------------------------------------------------------------
+// Whole-text changes (properties panel, format bar of a selected text)
+// ---------------------------------------------------------------------
+
+/**
+ * A style applied to the whole text: the base style changes and the runs
+ * lose their own value for what changed, so the change shows everywhere
+ * (a stretch colored before would otherwise keep its color).
+ */
+export function applyWholeStyle<T extends TextContent>(content: T, patch: Partial<TextStyle>): T {
+  const changed = (Object.keys(patch) as (keyof TextStyle)[]).filter((k) => patch[k] !== content.style[k]);
+  if (changed.length === 0) return content;
+  const paragraphs = content.paragraphs.map((p) => ({
+    ...p,
+    runs: p.runs.map((run) => {
+      if (!run.style) return run;
+      const style = { ...run.style };
+      for (const k of changed) delete style[k];
+      if (Object.keys(style).length) return { ...run, style };
+      // nothing of its own left: the run follows the base style
+      return Object.fromEntries(Object.entries(run).filter(([k]) => k !== "style")) as typeof run;
+    }),
+  }));
+  return { ...content, style: { ...content.style, ...patch }, paragraphs };
+}
+
+/** Appends a variable at the end of the text (when it isn't being edited). */
+export function appendVariable<T extends TextContent>(content: T, name: string): T {
+  const paragraphs = [...content.paragraphs];
+  const last = paragraphs[paragraphs.length - 1];
+  const needsSpace = last.runs.length > 0 && !("text" in last.runs[last.runs.length - 1] && /\s$/.test((last.runs[last.runs.length - 1] as { text: string }).text));
+  paragraphs[paragraphs.length - 1] = { ...last, runs: [...last.runs, ...(needsSpace ? [{ text: " " }] : []), { variable: name }] };
+  return { ...content, paragraphs };
+}
+
+
+// ---------------------------------------------------------------------
+// Quick case changes (properties panel, Texto)
+// ---------------------------------------------------------------------
+
+export type CaseMode = "lower" | "upper" | "words" | "sentence";
+
+const LOCALE = "pt-BR";
+
+/**
+ * Changes the case of the typed text of every paragraph: all lower, all
+ * upper, the first letter of every word upper ("words") or only the first
+ * letter of each paragraph ("sentence"); the last two lower the rest.
+ * Variables are values filled in later: they keep their own format (the
+ * variable's "Formato" option), but count as a word, so the text after
+ * {nome} doesn't start a new one.
+ */
+export function changeCase<T extends TextContent>(content: T, mode: CaseMode): T {
+  const paragraphs = content.paragraphs.map((p) => {
+    let wordStart = true; // the next letter starts a word
+    let paragraphStart = true; // no letter (or variable) yet in the paragraph
+    const runs = p.runs.map((run): Run => {
+      if ("variable" in run) {
+        wordStart = false;
+        paragraphStart = false;
+        return run;
+      }
+      if (mode === "lower") return { ...run, text: run.text.toLocaleLowerCase(LOCALE) };
+      if (mode === "upper") return { ...run, text: run.text.toLocaleUpperCase(LOCALE) };
+      let text = "";
+      for (const ch of Array.from(run.text.toLocaleLowerCase(LOCALE))) {
+        if (/\s/.test(ch)) {
+          wordStart = true;
+          text += ch;
+          continue;
+        }
+        const isLetter = ch.toLocaleUpperCase(LOCALE) !== ch.toLocaleLowerCase(LOCALE);
+        const upper = mode === "words" ? wordStart : paragraphStart;
+        text += upper && isLetter ? ch.toLocaleUpperCase(LOCALE) : ch;
+        // punctuation before the first letter ("(ana") doesn't use the capital
+        if (isLetter || /\p{N}/u.test(ch)) {
+          wordStart = false;
+          paragraphStart = false;
+        }
+      }
+      return { ...run, text };
+    });
+    return { ...p, runs };
+  });
+  return { ...content, paragraphs };
 }

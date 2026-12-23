@@ -1,6 +1,5 @@
 // The document laid out by the engine, with the values the editor shows:
-// example data (the preview's), long names (to see what doesn't fit) or
-// the variable tags themselves.
+// the example data (the preview's).
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
@@ -8,15 +7,12 @@ import {
   exampleSystemValues,
   fontsUsed,
   layoutDocument,
-  longSystemValues,
-  placedVariables,
   resolveVariables,
   usedVariables,
   type DocumentLayout,
   type TemplateDocument,
 } from "@certificados/template-engine";
 import { resources } from "./resources";
-import type { ShowValues } from "./store";
 
 export function useResourcesVersion(): number {
   return useSyncExternalStore(
@@ -37,16 +33,14 @@ export function sampleRow(doc: TemplateDocument): Record<string, string> {
   return row;
 }
 
-export function displayValues(doc: TemplateDocument, show: ShowValues): Record<string, string> {
-  if (show === "tags") return Object.fromEntries([...placedVariables(doc)].map((name) => [name, `{${name}}`]));
-  const system = show === "long" ? longSystemValues() : exampleSystemValues();
-  const { values, problems } = resolveVariables(doc, { system, row: sampleRow(doc) });
+export function displayValues(doc: TemplateDocument): Record<string, string> {
+  const { values, problems } = resolveVariables(doc, { system: exampleSystemValues(), row: sampleRow(doc) });
   // a variable that can't be resolved shows as its tag
   for (const p of problems) values[p.variable] ??= `{${p.variable}}`;
   return values;
 }
 
-export function useLayout(doc: TemplateDocument, show: ShowValues): DocumentLayout {
+export function useLayout(doc: TemplateDocument): DocumentLayout {
   const version = useResourcesVersion();
 
   useEffect(() => {
@@ -55,9 +49,9 @@ export function useLayout(doc: TemplateDocument, show: ShowValues): DocumentLayo
   }, [doc]);
 
   return useMemo(
-    () => layoutDocument(doc, { fonts: resources.provider, values: displayValues(doc, show), assets: resources.assetInfo }),
+    () => layoutDocument(doc, { fonts: resources.provider, values: displayValues(doc), assets: resources.assetInfo }),
     // `version` changes when a font or image arrives
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc, show, version]
+    [doc, version]
   );
 }

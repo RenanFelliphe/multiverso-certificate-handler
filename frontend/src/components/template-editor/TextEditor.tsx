@@ -7,12 +7,14 @@
 // engine's drawing. Every change is committed (one undo step per burst of
 // typing) so nothing is lost if the page closes.
 //
-// The floating bar formats the selected stretch: font, size, color, bold,
-// italic, underline, strike (a variant the font doesn't have is disabled —
-// the PDF never fakes a style), alignment of the paragraph and variables.
+// Formatting: the format bar (FormatBar.tsx) formats the selected stretch;
+// the properties panel does the same through `textEditing` in the store
+// (with nothing selected, the panel works on the whole text). A change
+// that comes from outside (the panel, undo) replaces the editor's content,
+// so a stale copy never overwrites it and the bar and the panel agree.
 
-import { useEffect, useRef, useState } from "react";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { useEffect, useRef } from "react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import Document from "@tiptap/extension-document";
 import Text from "@tiptap/extension-text";
 import Bold from "@tiptap/extension-bold";
@@ -20,14 +22,15 @@ import Italic from "@tiptap/extension-italic";
 import Underline from "@tiptap/extension-underline";
 import Strike from "@tiptap/extension-strike";
 import HardBreak from "@tiptap/extension-hard-break";
-import { variantOf, type Matrix, type TextContent } from "@certificados/template-engine";
-import { ColorPicker } from "./ColorPicker";
+import type { Matrix, TemplateDocument, TextBoxOptions, TextContent, TextStyle } from "@certificados/template-engine";
+import { EditorFormatBar, barPosition } from "./FormatBar";
 import { cssFamily, resources } from "./resources";
-import { DEFAULT_PARAGRAPH, TplParagraph, TplStyle, VariableNode, fromTipTap, toTipTap, type ParagraphProps } from "./richText";
-import { VariableMenu } from "./VariableMenu";
-import type { TemplateDocument } from "@certificados/template-engine";
+import { TplParagraph, TplStyle, VariableNode, fromTipTap, toTipTap } from "./richText";
+import type { EditorStore, TextEditing } from "./store";
 
 export function TextEditor({
+  store,
+  elementId,
   content,
   matrix,
   width,
@@ -35,9 +38,14 @@ export function TextEditor({
   zoom,
   doc,
   templateColors,
+  boxOptions = { box: "fixed", wrap: "word", breakLongWords: true },
+  scale = 1,
   onChange,
   onDone,
 }: {
+  store: EditorStore;
+  /** Element (or table) being edited. */
+  elementId: string;
   content: TextContent;
   /** Box → page (points). */
   matrix: Matrix;
@@ -46,12 +54,20 @@ export function TextEditor({
   zoom: number;
   doc: TemplateDocument;
   templateColors: string[];
-  onChange: (content: TextContent) => void;
+  /** How the engine breaks this text's lines; the browser follows it while typing. Default: a table cell. */
+  boxOptions?: TextBoxOptions;
+  /** Variable size: the engine's scale of the text in its box; the editor shows the same. */
+  scale?: number;
+  /** `pasted`: the change came from pasting (the box may limit its width). */
+  onChange: (content: TextContent, pasted?: boolean) => void;
   onDone: () => void;
 }) {
-  // the base style can't change while editing: keep the one we started with
-  const [base] = useState(content);
+  // the content the conversions are relative to (base style), and what the
+  // editor knows it has: anything else arriving is an outside change
+  const baseRef = useRef(content);
+  const knownRef = useRef(contentKey(content));
   const changeRef = useRef(onChange);
+  const pastedRef = useRef(false);
   const doneRef = useRef(onDone);
   useEffect(() => {
     changeRef.current = onChange;
@@ -61,10 +77,14 @@ export function TextEditor({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [Document, TplParagraph, Text, Bold, Italic, Underline, Strike, HardBreak, TplStyle, VariableNode],
-    content: toTipTap(base),
+    content: toTipTap(content),
     autofocus: "end",
     editorProps: {
       attributes: { class: "tpl-text-editor outline-none", spellcheck: "false" },
+      handlePaste: () => {
+        pastedRef.current = true;
+        return false; // TipTap pastes it; onUpdate reports it as pasted
+      },
       handleKeyDown: (_view, event) => {
         if (event.key === "Escape") {
           doneRef.current();
@@ -73,207 +93,139 @@ export function TextEditor({
         return false;
       },
     },
-    onUpdate: ({ editor: e }) => changeRef.current(fromTipTap(e.getJSON(), base)),
+    onUpdate: ({ editor: e }) => {
+      const next = fromTipTap(e.getJSON(), baseRef.current);
+      knownRef.current = contentKey(next);
+      const pasted = pastedRef.current;
+      pastedRef.current = false;
+      changeRef.current(next, pasted);
+    },
   });
 
+  // an outside change (panel, undo): the editor takes the new content
   useEffect(() => {
-    void resources.ensureFamily(base.style.fontFamily);
-  }, [base.style.fontFamily]);
+    if (!editor) return;
+    const key = contentKey(content);
+    if (key === knownRef.current) return;
+    knownRef.current = key;
+    baseRef.current = content;
+    const { from, to } = editor.state.selection;
+    editor.commands.setContent(toTipTap(content), { emitUpdate: false });
+    const max = editor.state.doc.content.size;
+    editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) });
+    publish(store, elementId, editor, baseRef.current.style);
+  }, [content, editor, store, elementId]);
+
+  // the selection, for the properties panel
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => publish(store, elementId, editor, baseRef.current.style);
+    update();
+    editor.on("transaction", update);
+    return () => {
+      editor.off("transaction", update);
+      if (store.getState().textEditing?.elementId === elementId) store.set({ textEditing: null });
+    };
+  }, [editor, store, elementId]);
+
+  useEffect(() => {
+    void resources.ensureFamily(content.style.fontFamily);
+  }, [content.style.fontFamily]);
 
   const [a, b, c, d, e, f] = matrix;
-  const justify = { top: "flex-start", middle: "center", bottom: "flex-end" }[base.verticalAlign];
+  const auto = boxOptions.box === "auto";
+  // the same line breaks as the engine: none (variable box), by word, or by character
+  const wrapStyle = auto
+    ? { whiteSpace: "pre" as const }
+    : boxOptions.wrap === "char"
+      ? { whiteSpace: "pre-wrap" as const, wordBreak: "break-all" as const, overflowWrap: "anywhere" as const }
+      : { whiteSpace: "pre-wrap" as const, overflowWrap: boxOptions.breakLongWords ? ("anywhere" as const) : ("normal" as const) };
+  const justify = { top: "flex-start", middle: "center", bottom: "flex-end" }[content.verticalAlign];
 
   return (
     <>
       <div
         className="absolute top-0 left-0 z-20"
-        style={{ transformOrigin: "0 0", transform: `scale(${zoom}) matrix(${a},${b},${c},${d},${e},${f})`, width, minHeight: height }}
+        style={{
+          transformOrigin: "0 0",
+          // variable size: laid out at 1/scale of the box, then scaled, as the engine does
+          transform: `scale(${zoom}) matrix(${a},${b},${c},${d},${e},${f}) scale(${scale})`,
+          // a variable box grows with the text (the frame follows on each change)
+          ...(auto ? { width: "max-content", minWidth: width } : { width: width / scale }),
+          minHeight: height / scale,
+        }}
         onPointerDown={(ev) => ev.stopPropagation()}
       >
         <div
           className="flex h-full flex-col bg-white/70 outline outline-1 outline-brand-500"
           style={{
-            minHeight: height,
+            minHeight: height / scale,
             justifyContent: justify,
-            fontFamily: `"${cssFamily(base.style.fontFamily)}"`,
-            fontSize: `${base.style.fontSize}px`,
-            color: base.style.color,
+            fontFamily: `"${cssFamily(content.style.fontFamily)}"`,
+            fontSize: `${content.style.fontSize}px`,
+            color: content.style.color,
             fontKerning: "none",
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
+            ...wrapStyle,
           }}
         >
           <EditorContent editor={editor} />
         </div>
       </div>
       {editor && (
-        <FormatBar
+        <EditorFormatBar
           editor={editor}
-          base={base}
+          base={content}
           doc={doc}
           templateColors={templateColors}
-          // above the box, in screen pixels
-          left={Math.min(e, e + a * width, e + c * height, e + a * width + c * height) * zoom}
-          top={Math.min(f, f + b * width, f + d * height, f + b * width + d * height) * zoom}
+          applyToSelection={(patch) => applyToSelection(editor, baseRef.current.style, patch)}
+          {...barPosition(matrix, width, height, zoom)}
         />
       )}
     </>
   );
 }
 
-const btn = (active: boolean) =>
-  `h-7 min-w-7 rounded-md px-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
-    active ? "bg-brand-600 text-white" : "text-ink-700 hover:bg-ink-100"
-  }`;
+/** Compared by value: a table cell without content gets a new default object on every render. */
+const contentKey = (c: TextContent) => JSON.stringify([c.style, c.verticalAlign, c.paragraphs]);
 
-function FormatBar({
-  editor,
-  base,
-  doc,
-  templateColors,
-  left,
-  top,
-}: {
-  editor: Editor;
-  base: TextContent;
-  doc: TemplateDocument;
-  templateColors: string[];
-  left: number;
-  top: number;
-}) {
-  // reads the mutable resource cache: React Compiler must not memoize it
-  "use no memo";
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      const style = (e.getAttributes("tplStyle") ?? {}) as { fontFamily?: string | null; fontSize?: number | null; color?: string | null };
-      const para = (e.getAttributes("paragraph").tpl as ParagraphProps | null) ?? base.paragraphs[0] ?? DEFAULT_PARAGRAPH;
-      return {
-        bold: e.isActive("bold"),
-        italic: e.isActive("italic"),
-        underline: e.isActive("underline"),
-        strike: e.isActive("strike"),
-        family: style.fontFamily || base.style.fontFamily,
-        size: style.fontSize || base.style.fontSize,
-        color: style.color || base.style.color,
-        align: para.align,
-      };
-    },
-  });
-  if (!state) return null;
-
-  const family = resources.familyOf(state.family);
-  const has = (bold: boolean, italic: boolean) => Boolean(family?.variants[variantOf(bold, italic)]);
-  const setStyle = (attrs: Record<string, unknown>) => {
-    const current = editor.getAttributes("tplStyle");
-    const next = { fontFamily: null, fontSize: null, color: null, ...current, ...attrs };
-    // the base value is "no override"
-    if (next.fontFamily === base.style.fontFamily) next.fontFamily = null;
-    if (Number(next.fontSize) === base.style.fontSize) next.fontSize = null;
-    if (next.color === base.style.color) next.color = null;
-    const chain = editor.chain().focus();
-    if (!next.fontFamily && !next.fontSize && !next.color) chain.unsetMark("tplStyle").run();
-    else chain.setMark("tplStyle", next).run();
+/** The selection's effective style and the commands, for the panel. */
+function publish(store: EditorStore, elementId: string, editor: Editor, base: TextStyle) {
+  const marks = (editor.getAttributes("tplStyle") ?? {}) as { fontFamily?: string | null; fontSize?: number | null; color?: string | null };
+  const style: TextStyle = {
+    fontFamily: marks.fontFamily || base.fontFamily,
+    fontSize: Number(marks.fontSize) || base.fontSize,
+    color: marks.color || base.color,
+    bold: editor.isActive("bold"),
+    italic: editor.isActive("italic"),
+    underline: editor.isActive("underline"),
+    strike: editor.isActive("strike"),
   };
-  const setAlign = (align: ParagraphProps["align"]) => {
-    const { from, to } = editor.state.selection;
-    const tr = editor.state.tr;
-    editor.state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.type.name !== "paragraph") return;
-      const tpl = { ...DEFAULT_PARAGRAPH, ...((node.attrs.tpl as ParagraphProps | null) ?? base.paragraphs[0] ?? {}) };
-      const { runs: _r, ...props } = tpl as ParagraphProps & { runs?: unknown };
-      tr.setNodeMarkup(pos, undefined, { ...node.attrs, tpl: { ...props, align } });
-    });
-    editor.view.dispatch(tr);
-    editor.commands.focus();
+  const textEditing: TextEditing = {
+    elementId,
+    empty: editor.state.selection.empty,
+    style,
+    apply: (patch) => applyToSelection(editor, base, patch),
   };
-
-  return (
-    <div
-      className="absolute z-30 flex items-center gap-1 rounded-xl border border-ink-200 bg-white px-2 py-1 shadow-lg"
-      style={{ left: Math.max(0, left), top: Math.max(-44, top - 46) }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => {
-        // keep the editor's selection when clicking the bar (except in fields)
-        const tag = (e.target as HTMLElement).tagName;
-        if (tag !== "SELECT" && tag !== "INPUT") e.preventDefault();
-      }}
-    >
-      <select
-        aria-label="Fonte"
-        className="h-7 max-w-36 rounded-md border border-ink-200 px-1 text-xs"
-        value={family?.family ?? state.family}
-        onChange={(e) => {
-          void resources.ensureFamily(e.target.value);
-          setStyle({ fontFamily: e.target.value });
-        }}
-      >
-        {!family && <option value={state.family}>{state.family} (não cadastrada)</option>}
-        {resources.fontFamilies
-          .filter((f) => f.active || f.family === family?.family)
-          .map((f) => (
-            <option key={f.id} value={f.family} style={{ fontFamily: `"${cssFamily(f.family)}"` }}>
-              {f.family}
-            </option>
-          ))}
-      </select>
-      <input
-        aria-label="Tamanho"
-        type="number"
-        min={1}
-        max={400}
-        step={0.5}
-        className="h-7 w-14 rounded-md border border-ink-200 px-1 text-xs"
-        key={state.size}
-        defaultValue={state.size}
-        onBlur={(e) => {
-          const n = Number(e.target.value);
-          if (n >= 1 && n <= 400 && n !== state.size) setStyle({ fontSize: n });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-        }}
-      />
-      <ColorPicker label="Cor do texto" color={state.color} onChange={(color) => color && setStyle({ color })} templateColors={templateColors} />
-      <span className="mx-0.5 h-5 w-px bg-ink-200" />
-      <button type="button" title="Negrito (Ctrl+B)" className={btn(state.bold)} disabled={!state.bold && !has(true, state.italic)} onClick={() => editor.chain().focus().toggleBold().run()}>
-        B
-      </button>
-      <button type="button" title="Itálico (Ctrl+I)" className={`${btn(state.italic)} italic`} disabled={!state.italic && !has(state.bold, true)} onClick={() => editor.chain().focus().toggleItalic().run()}>
-        I
-      </button>
-      <button type="button" title="Sublinhado (Ctrl+U)" className={`${btn(state.underline)} underline`} onClick={() => editor.chain().focus().toggleUnderline().run()}>
-        U
-      </button>
-      <button type="button" title="Tachado" className={`${btn(state.strike)} line-through`} onClick={() => editor.chain().focus().toggleStrike().run()}>
-        S
-      </button>
-      <span className="mx-0.5 h-5 w-px bg-ink-200" />
-      {(["left", "center", "right", "justify"] as const).map((align) => (
-        <button key={align} type="button" title={ALIGN_LABEL[align]} className={btn(state.align === align)} onClick={() => setAlign(align)}>
-          <AlignIcon align={align} />
-        </button>
-      ))}
-      <span className="mx-0.5 h-5 w-px bg-ink-200" />
-      <VariableMenu doc={doc} onPick={(name) => editor.chain().focus().insertContent({ type: "variable", attrs: { name } }).run()} />
-    </div>
-  );
+  store.set({ textEditing });
 }
 
-const ALIGN_LABEL = { left: "Alinhar à esquerda", center: "Centralizar", right: "Alinhar à direita", justify: "Justificar" } as const;
+const TOGGLES = ["bold", "italic", "underline", "strike"] as const;
 
-export function AlignIcon({ align }: { align: "left" | "center" | "right" | "justify" }) {
-  const lines = {
-    left: ["M3 6h18", "M3 10h12", "M3 14h18", "M3 18h10"],
-    center: ["M3 6h18", "M6 10h12", "M3 14h18", "M7 18h10"],
-    right: ["M3 6h18", "M9 10h12", "M3 14h18", "M11 18h10"],
-    justify: ["M3 6h18", "M3 10h18", "M3 14h18", "M3 18h18"],
-  }[align];
-  return (
-    <svg aria-hidden viewBox="0 0 24 24" className="mx-auto h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-      {lines.map((d) => (
-        <path key={d} d={d} />
-      ))}
-    </svg>
-  );
+/** A style on the selected stretch: marks for the toggles, `tplStyle` for font, size and color (null = the base's). */
+function applyToSelection(editor: Editor, base: TextStyle, patch: Partial<TextStyle>) {
+  let chain = editor.chain();
+  for (const name of TOGGLES) {
+    if (patch[name] === undefined) continue;
+    chain = patch[name] ? chain.setMark(name) : chain.unsetMark(name);
+  }
+  if (patch.fontFamily !== undefined || patch.fontSize !== undefined || patch.color !== undefined) {
+    const current = editor.getAttributes("tplStyle");
+    const next = { fontFamily: null, fontSize: null, color: null, ...current, ...patch } as Record<string, unknown>;
+    if (next.fontFamily === base.fontFamily) next.fontFamily = null;
+    if (Number(next.fontSize) === base.fontSize) next.fontSize = null;
+    if (next.color === base.color) next.color = null;
+    const attrs = { fontFamily: next.fontFamily ?? null, fontSize: next.fontSize ?? null, color: next.color ?? null };
+    chain = !attrs.fontFamily && !attrs.fontSize && !attrs.color ? chain.unsetMark("tplStyle") : chain.setMark("tplStyle", attrs);
+  }
+  chain.run();
 }

@@ -13,7 +13,7 @@
 // overwrite (design §11).
 
 import { useSyncExternalStore } from "react";
-import type { CellRange, Page, TemplateDocument } from "@certificados/template-engine";
+import type { CellRange, Page, TemplateDocument, TextStyle } from "@certificados/template-engine";
 import { ApiError } from "@/lib/api";
 import { saveDraft, type TemplateDetail } from "@/lib/templates";
 
@@ -23,11 +23,24 @@ const COALESCE_MS = 1200;
 
 export type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
 
-export type ShowValues = "example" | "long" | "tags";
-
 export interface TableSelection {
   tableId: string;
   range: CellRange;
+}
+
+/**
+ * The text being edited in place, as the properties panel sees it: the
+ * selected stretch and how to change it. Null when no text is being edited.
+ */
+export interface TextEditing {
+  /** Element (or table) being edited. */
+  elementId: string;
+  /** Nothing selected (just the cursor): the panel works on the whole text. */
+  empty: boolean;
+  /** Effective style of the selection (where it varies, the style at its start). */
+  style: TextStyle;
+  /** Applies a style to the selected stretch. */
+  apply: (patch: Partial<TextStyle>) => void;
 }
 
 export interface EditorState {
@@ -43,9 +56,11 @@ export interface EditorState {
   canRedo: boolean;
   save: { state: SaveState; revision: number; error: string | null; savedAt: string | null };
   zoom: number;
-  showValues: ShowValues;
   /** Last notice of an action ("2 itens bloqueados não se moveram"). */
   notice: string | null;
+  textEditing: TextEditing | null;
+  /** An element is being moved, resized or rotated (from its first change until release): overlays such as the format bar hide. */
+  dragging: boolean;
 }
 
 type Listener = () => void;
@@ -75,9 +90,23 @@ export class EditorStore {
       canRedo: false,
       save: { state: "saved", revision: template.draftRevision, error: null, savedAt: template.draftUpdatedAt },
       zoom: 1,
-      showValues: "example",
       notice: null,
+      textEditing: null,
+      dragging: false,
     };
+  }
+
+  /**
+   * Applied to every document committed or previewed: the editor fits the
+   * variable text boxes to their text here (design §9.3), so the fitted
+   * size is part of the same undo step as the change that caused it.
+   */
+  normalize: (doc: TemplateDocument) => TemplateDocument = (doc) => doc;
+
+  /** Normalizes the current document again (a font arrived), with no undo step. */
+  refit() {
+    const next = this.normalize(this.state.doc);
+    if (next !== this.state.doc) this.applyDoc(next, undefined, !this.gestureStart);
   }
 
   getState = (): EditorState => this.state;
@@ -102,7 +131,9 @@ export class EditorStore {
     return { canUndo: this.past.length > 0, canRedo: this.future.length > 0 };
   }
 
-  commit(doc: TemplateDocument, options: { coalesce?: string; selection?: string[] } = {}) {
+  commit(input: TemplateDocument, options: { coalesce?: string; selection?: string[] } = {}) {
+    if (input === this.state.doc) return;
+    const doc = this.normalize(input);
     if (doc === this.state.doc) return;
     const now = Date.now();
     const merge = options.coalesce && this.lastCoalesce?.key === options.coalesce && now - this.lastCoalesce.at < COALESCE_MS;
@@ -130,7 +161,8 @@ export class EditorStore {
   }
 
   preview(doc: TemplateDocument) {
-    this.applyDoc(doc, undefined, false);
+    this.applyDoc(this.normalize(doc), undefined, false);
+    if (this.gestureStart && !this.state.dragging) this.set({ dragging: true });
   }
 
   previewPage(fn: (page: Page) => Page) {
@@ -141,6 +173,7 @@ export class EditorStore {
   endGesture() {
     const start = this.gestureStart;
     this.gestureStart = null;
+    if (this.state.dragging) this.set({ dragging: false });
     if (!start || start === this.state.doc) return;
     this.past.push(start);
     if (this.past.length > HISTORY_LIMIT) this.past.shift();

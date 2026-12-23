@@ -2,7 +2,10 @@
 
 // Color picker (docs/templates/design.md §15): color area + hue + opacity,
 // HEX field, recent colors (this browser) and the colors already used in
-// the template. Used for text, fill and stroke.
+// the template. Used for text, fill and stroke. The eyedropper copies the
+// color of any pixel on screen (an element on the page, an image, a logo):
+// it uses the browser EyeDropper API (Chrome, Edge, Opera), and is hidden
+// where the browser has none.
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
@@ -59,6 +62,17 @@ function pushRecent(color: string) {
   } catch {
     // private mode: no recents
   }
+}
+
+type EyeDropperCtor = new () => { open: (options?: { signal?: AbortSignal }) => Promise<{ sRGBHex: string }> };
+const eyeDropper = () => (typeof window !== "undefined" ? (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper : undefined);
+
+/** "#rrggbb" from what EyeDropper returns ("#rrggbb", or "rgb(r, g, b)" in some versions). */
+function normalizeSampled(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v);
+  return m ? rgbToHex(Number(m[1]), Number(m[2]), Number(m[3])) : null;
 }
 
 const checker = "repeating-conic-gradient(#dcdfda 0% 25%, #ffffff 0% 50%) 50% / 8px 8px";
@@ -150,6 +164,8 @@ function ColorPanel({
   const [hex, setHex] = useState(color);
   const [alpha, setAlpha] = useState(opacity ?? 1);
   const [recent] = useState(readRecent);
+  const [canSample] = useState(() => Boolean(eyeDropper()));
+  const [sampling, setSampling] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const hexRef = useRef(hex);
   const hueRef = useRef(hsv[0]);
@@ -190,6 +206,21 @@ function ColorPanel({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
+  const sample = async () => {
+    const Ctor = eyeDropper();
+    if (!Ctor) return;
+    setSampling(true);
+    try {
+      const { sRGBHex } = await new Ctor().open();
+      const next = normalizeSampled(sRGBHex);
+      if (next) pick(next);
+    } catch {
+      // Esc cancels: nothing changes
+    } finally {
+      setSampling(false);
+    }
+  };
+
   const [h, s, v] = hsv;
   const swatches = (list: string[], title: string) =>
     list.length > 0 && (
@@ -272,6 +303,23 @@ function ColorPanel({
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
         />
+        {canSample && (
+          <button
+            type="button"
+            aria-label="Copiar cor da tela"
+            title="Copiar cor da tela (clique em qualquer elemento; Esc cancela)"
+            onClick={() => void sample()}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+              sampling ? "border-brand-500 bg-brand-50 text-brand-700" : "border-ink-200 text-ink-600 hover:border-ink-300 hover:bg-ink-50"
+            }`}
+          >
+            <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+              <path d="m2 22 1-1h3l9-9" />
+              <path d="M3 21v-3l9-9" />
+              <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
+            </svg>
+          </button>
+        )}
       </div>
       {swatches(recent, "Recentes")}
       {swatches(templateColors.slice(0, 16), "Cores deste template")}

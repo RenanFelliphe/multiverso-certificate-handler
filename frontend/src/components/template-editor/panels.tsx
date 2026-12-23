@@ -10,6 +10,7 @@ import {
   VARIABLE_NAME,
   checkVariables,
   cloneWithNewIds,
+  pageDimensions,
   isSystemVariable,
   moveInTree,
   renameVariable,
@@ -18,18 +19,13 @@ import {
   type CustomVariable,
   type DocumentLayout,
   type Element,
+  type Page,
+  type TextContent,
   type TemplateDocument,
   type VariableFormat,
 } from "@certificados/template-engine";
 import { Alert, Button, FormField, Modal, fieldClass } from "@/components/ui";
-import {
-  deleteSelection,
-  duplicateSelection,
-  groupSelection,
-  reorderSelection,
-  toggleFlag,
-  ungroupSelection,
-} from "./actions";
+import { toggleFlag } from "./actions";
 import { plainText } from "./richText";
 import { PageThumbnail } from "./SvgPage";
 import { newId, useEditor, type EditorStore } from "./store";
@@ -73,6 +69,8 @@ export const ICONS = {
   trash: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
   up: "M12 19V5M5 12l7-7 7 7",
   down: "M12 5v14M19 12l-7 7-7-7",
+  left: "M19 12H5M12 19l-7-7 7-7",
+  right: "M5 12h14M12 5l7 7-7 7",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
   eyeOff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.3-.5 4.6-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2",
   lock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
@@ -130,36 +128,36 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
     store.notify("Página apagada (Ctrl+Z desfaz).");
   };
 
+  const { width: W, height: H } = pageDimensions(doc);
+  // thumbnails share one height, so landscape and portrait both fit the strip
+  const thumbWidth = Math.round((THUMB_HEIGHT * W) / H);
+  const full = doc.pages.length >= LIMITS.pages;
+
   return (
-    <div>
-      <PanelTitle
-        aside={
-          <div className="flex">
-            <IconButton title="Nova página" onClick={add}>
-              {icon(ICONS.plus)}
-            </IconButton>
-            <IconButton title="Duplicar página" onClick={duplicate}>
-              {icon(ICONS.copy)}
-            </IconButton>
-            <IconButton title="Subir página" onClick={() => move(current, current - 1)} disabled={current === 0}>
-              {icon(ICONS.up)}
-            </IconButton>
-            <IconButton title="Descer página" onClick={() => move(current, current + 1)} disabled={current === doc.pages.length - 1}>
-              {icon(ICONS.down)}
-            </IconButton>
-            <IconButton title="Apagar página" onClick={remove} disabled={doc.pages.length === 1}>
-              {icon(ICONS.trash)}
-            </IconButton>
-          </div>
-        }
-      >
-        Páginas
-      </PanelTitle>
-      <ol className="flex gap-2 overflow-x-auto px-3 pb-2">
+    <div className="flex shrink-0 items-stretch gap-2 border-t border-ink-200 bg-white px-2 py-2">
+      <div className="flex shrink-0 flex-col justify-between border-r border-ink-100 pr-2">
+        <p className="px-1 text-[11px] font-semibold tracking-wider text-ink-400 uppercase">Páginas</p>
+        <div className="grid grid-cols-2 gap-0.5">
+          <IconButton title="Duplicar página" onClick={duplicate} disabled={full}>
+            {icon(ICONS.copy)}
+          </IconButton>
+          <IconButton title="Apagar página" onClick={remove} disabled={doc.pages.length === 1}>
+            {icon(ICONS.trash)}
+          </IconButton>
+          <IconButton title="Mover para a esquerda" onClick={() => move(current, current - 1)} disabled={current === 0}>
+            {icon(ICONS.left)}
+          </IconButton>
+          <IconButton title="Mover para a direita" onClick={() => move(current, current + 1)} disabled={current === doc.pages.length - 1}>
+            {icon(ICONS.right)}
+          </IconButton>
+        </div>
+      </div>
+      <ol className="flex min-w-0 flex-1 items-start gap-2 overflow-x-auto pb-0.5">
         {doc.pages.map((page, i) => (
           <li
             key={page.id}
-            draggable
+            className="shrink-0"
+            draggable={renaming !== i}
             onDragStart={(e) => e.dataTransfer.setData("text/x-template-page", String(i))}
             onDragOver={(e) => e.dataTransfer.types.includes("text/x-template-page") && e.preventDefault()}
             onDrop={(e) => {
@@ -170,38 +168,63 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
             <button
               type="button"
               onClick={() => store.goToPage(i)}
-              onDoubleClick={() => setRenaming(i)}
-              className={`block w-24 rounded-lg border-2 p-1 text-left ${i === current ? "border-brand-500" : "border-transparent hover:border-ink-200"}`}
+              title={`${i + 1}. ${page.name || "Página"} (clique duas vezes no nome para renomear; arraste para reordenar)`}
+              className={`block rounded-lg border-2 p-0.5 transition-colors ${i === current ? "border-brand-500" : "border-transparent hover:border-ink-200"}`}
             >
-              {layout.pages[i] && <PageThumbnail layout={layout.pages[i]} width={84} />}
-              {renaming === i ? (
-                <input
-                  autoFocus
-                  defaultValue={page.name}
-                  maxLength={120}
-                  className="mt-1 w-full rounded border border-ink-200 px-1 text-[11px]"
-                  onBlur={(e) => {
-                    const name = e.target.value.trim();
-                    if (name !== page.name) store.commit({ ...doc, pages: doc.pages.map((p, j) => (j === i ? { ...p, name } : p)) });
-                    setRenaming(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                />
+              {layout.pages[i] ? (
+                <PageThumbnail layout={layout.pages[i]} width={thumbWidth} />
               ) : (
-                <span className="mt-1 block truncate text-[11px] font-medium text-ink-700">
-                  {i + 1}. {page.name || "Página"}
-                </span>
+                <span className="block rounded border border-ink-200 bg-white" style={{ width: thumbWidth, height: THUMB_HEIGHT }} />
               )}
             </button>
+            {renaming === i ? (
+              <input
+                autoFocus
+                defaultValue={page.name}
+                maxLength={120}
+                className="mt-0.5 block rounded border border-ink-200 px-1 text-[11px]"
+                style={{ width: thumbWidth + 4 }}
+                onBlur={(e) => {
+                  const name = e.target.value.trim();
+                  if (name !== page.name) store.commit({ ...doc, pages: doc.pages.map((p, j) => (j === i ? { ...p, name } : p)) });
+                  setRenaming(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+              />
+            ) : (
+              <span
+                className={`mt-0.5 block truncate px-0.5 text-[11px] ${i === current ? "font-semibold text-ink-900" : "font-medium text-ink-600"}`}
+                style={{ width: thumbWidth + 4 }}
+                onDoubleClick={() => setRenaming(i)}
+              >
+                {i + 1}. {page.name || "Página"}
+              </span>
+            )}
           </li>
         ))}
+        <li className="shrink-0">
+          <button
+            type="button"
+            onClick={add}
+            disabled={full}
+            title={full ? `Até ${LIMITS.pages} páginas por template` : "Nova página"}
+            aria-label="Nova página"
+            className="m-0.5 flex items-center justify-center rounded-lg border-2 border-dashed border-ink-200 text-ink-400 transition-colors hover:border-brand-400 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ width: thumbWidth, height: THUMB_HEIGHT + 2 }}
+          >
+            {icon(ICONS.plus, "h-5 w-5")}
+          </button>
+        </li>
       </ol>
     </div>
   );
 }
+
+/** Height of the page thumbnails in the bottom strip (px). */
+const THUMB_HEIGHT = 56;
 
 // ---------------------------------------------------------------------
 // Layers
@@ -219,8 +242,9 @@ export function LayersPanel({ store }: { store: EditorStore }) {
   const [dropAt, setDropAt] = useState<DropAt>(null);
   const [dragging, setDragging] = useState<string | null>(null);
 
-  const click = (id: string, shift: boolean) => {
-    if (shift) store.select(selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]);
+  /** Shift or Ctrl (⌘ on Mac) adds or removes the item; a plain click selects only it. */
+  const click = (id: string, additive: boolean) => {
+    if (additive) store.select(selection.includes(id) ? selection.filter((s) => s !== id) : [...selection, id]);
     else store.select([id]);
   };
 
@@ -258,7 +282,7 @@ export function LayersPanel({ store }: { store: EditorStore }) {
           }}
           onDragOver={(e) => onDragOver(e, el)}
           onDrop={onDrop}
-          onClick={(e) => click(el.id, e.shiftKey)}
+          onClick={(e) => click(el.id, e.shiftKey || e.ctrlKey || e.metaKey)}
           className={`group flex items-center gap-1 rounded-md py-0.5 pr-1 text-xs ${selected ? "bg-brand-100 text-brand-900" : "text-ink-700 hover:bg-ink-50"} ${
             marker === "inside" ? "ring-2 ring-brand-400" : ""
           } ${marker === "after" ? "shadow-[inset_0_2px_0_#2fa39a]" : ""} ${marker === "before" ? "shadow-[inset_0_-2px_0_#2fa39a]" : ""} ${el.hidden ? "opacity-50" : ""}`}
@@ -320,43 +344,13 @@ export function LayersPanel({ store }: { store: EditorStore }) {
     );
   };
 
-  const hasGroup = selection.some((id) => page.elements.some(function find(el): boolean {
-    return (el.id === id && el.type === "group") || (el.type === "group" && el.children.some(find));
-  }));
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PanelTitle>Camadas</PanelTitle>
       <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" onDragOver={(e) => dragging && e.preventDefault()}>
-        {page.elements.length === 0 && <li className="px-2 py-3 text-xs text-ink-400">Página vazia: adicione um texto, imagem, forma ou tabela pela barra acima.</li>}
+        {page.elements.length === 0 && <li className="px-2 py-3 text-xs text-ink-400">Página vazia: adicione um texto, imagem, forma ou tabela pelo menu Inserir.</li>}
         {[...page.elements].reverse().map((el) => row(el, 0))}
       </ul>
-      <div className="flex flex-wrap gap-0.5 border-t border-ink-100 px-2 py-1.5">
-        <IconButton title="Duplicar (Ctrl+D)" onClick={() => duplicateSelection(store)} disabled={!selection.length}>
-          {icon(ICONS.copy)}
-        </IconButton>
-        <IconButton title="Apagar (Delete)" onClick={() => deleteSelection(store)} disabled={!selection.length}>
-          {icon(ICONS.trash)}
-        </IconButton>
-        <IconButton title="Trazer para frente" onClick={() => reorderSelection(store, "front")} disabled={!selection.length}>
-          {icon(ICONS.front)}
-        </IconButton>
-        <IconButton title="Avançar uma camada" onClick={() => reorderSelection(store, "forward")} disabled={!selection.length}>
-          {icon(ICONS.up)}
-        </IconButton>
-        <IconButton title="Recuar uma camada" onClick={() => reorderSelection(store, "backward")} disabled={!selection.length}>
-          {icon(ICONS.down)}
-        </IconButton>
-        <IconButton title="Enviar para trás" onClick={() => reorderSelection(store, "back")} disabled={!selection.length}>
-          {icon(ICONS.back)}
-        </IconButton>
-        <IconButton title="Agrupar (Ctrl+G)" onClick={() => groupSelection(store)} disabled={selection.length < 2}>
-          {icon(ICONS.group)}
-        </IconButton>
-        <IconButton title="Desagrupar (Ctrl+Shift+G)" onClick={() => ungroupSelection(store)} disabled={!hasGroup}>
-          <span className="text-[10px]">Desagr.</span>
-        </IconButton>
-      </div>
     </div>
   );
 }
@@ -377,11 +371,45 @@ const FORMATS: Record<VariableFormat, string> = {
 
 const SOURCE_LABEL = { column: "coluna", fixed: "fixo", composition: "composição" } as const;
 
+/**
+ * Variables placed on a page: for each name, the items whose text has it
+ * (texts and table cells; inside groups, the item itself).
+ */
+function pageVariables(page: Page): Map<string, string[]> {
+  const used = new Map<string, string[]>();
+  const add = (name: string, id: string) => {
+    const ids = used.get(name) ?? [];
+    if (!ids.includes(id)) ids.push(id);
+    used.set(name, ids);
+  };
+  const scan = (content: TextContent | null | undefined, id: string) => {
+    for (const p of content?.paragraphs ?? []) for (const run of p.runs) if ("variable" in run) add(run.variable, id);
+  };
+  const visit = (els: Element[]) => {
+    for (const el of els) {
+      if (el.type === "text") scan(el, el.id);
+      if (el.type === "table") for (const cell of el.cells) scan(cell.content, el.id);
+      if (el.type === "group") visit(el.children);
+    }
+  };
+  visit(page.elements);
+  return used;
+}
+
 export function VariablesPanel({ store }: { store: EditorStore }) {
   const doc = useEditor(store, (s) => s.doc);
+  const pageIndex = useEditor(store, (s) => s.pageIndex);
   const [editing, setEditing] = useState<CustomVariable | "new" | null>(null);
+  const [newName, setNewName] = useState("");
   const [showSystem, setShowSystem] = useState(false);
-  const examples = useMemo(() => displayValues(doc, "example"), [doc]);
+  const examples = useMemo(() => displayValues(doc), [doc]);
+  const page = doc.pages[pageIndex] ?? doc.pages[0];
+  const onPage = useMemo(() => [...pageVariables(page)].sort(([a], [b]) => a.localeCompare(b)), [page]);
+  const custom = useMemo(() => new Map(doc.variables.map((v) => [v.name, v])), [doc.variables]);
+  const create = (name = "") => {
+    setNewName(name);
+    setEditing("new");
+  };
 
   const remove = (v: CustomVariable) => {
     const usage = variableUsage(doc, v.name);
@@ -394,19 +422,60 @@ export function VariablesPanel({ store }: { store: EditorStore }) {
     store.commit({ ...doc, variables: doc.variables.filter((x) => x.name !== v.name) });
   };
 
+  const sub = "px-4 pt-2 pb-0.5 text-[10px] font-semibold tracking-wide text-ink-400 uppercase";
   return (
-    <div>
+    <div className="flex min-h-0 flex-1 flex-col">
       <PanelTitle
         aside={
-          <IconButton title="Nova variável" onClick={() => setEditing("new")}>
+          <IconButton title="Nova variável" onClick={() => create()}>
             {icon(ICONS.plus)}
           </IconButton>
         }
       >
         Variáveis
       </PanelTitle>
-      <ul className="max-h-48 space-y-0.5 overflow-y-auto px-2">
-        {doc.variables.length === 0 && <li className="px-2 py-1 text-xs text-ink-400">Nenhuma variável deste template.</li>}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <p className={sub}>Nesta página</p>
+      <ul className="space-y-0.5 px-2">
+        {onPage.length === 0 && <li className="px-2 py-1 text-xs text-ink-400">Nenhuma variável nesta página.</li>}
+        {onPage.map(([name, ids]) => {
+          const v = custom.get(name);
+          const known = Boolean(v) || isSystemVariable(name);
+          return (
+            <li key={name} className="group flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-ink-50">
+              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => store.select(ids)} title="Selecionar os itens que usam esta variável">
+                <span className={`font-mono ${known ? "text-brand-700" : "text-red-700"}`}>{`{${name}}`}</span>{" "}
+                <span className={`text-[10px] ${known ? "text-ink-400" : "font-semibold text-red-700"}`}>
+                  {v ? SOURCE_LABEL[v.source.kind] : known ? "sistema" : "não definida"} · {ids.length} {ids.length === 1 ? "item" : "itens"}
+                </span>
+                <span className="block truncate text-[11px] text-ink-500">{known ? (examples[name] ?? "—") : "Crie a variável ou tire a etiqueta do texto"}</span>
+              </button>
+              {v && (
+                <span className="opacity-0 group-hover:opacity-100">
+                  <IconButton title="Editar variável" onClick={() => setEditing(v)}>
+                    {icon(EDIT, "h-3.5 w-3.5")}
+                  </IconButton>
+                </span>
+              )}
+              {!known && (
+                <IconButton title={`Criar {${name}}`} onClick={() => create(name)}>
+                  {icon(ICONS.plus, "h-3.5 w-3.5")}
+                </IconButton>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className={sub}>Do template</p>
+      <ul className="space-y-0.5 px-2">
+        {doc.variables.length === 0 && (
+          <li className="px-2 py-1 text-xs text-ink-400">
+            Nenhuma ainda.{" "}
+            <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => create()}>
+              Criar variável
+            </button>
+          </li>
+        )}
         {doc.variables.map((v) => (
           <li key={v.name} className="group flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-ink-50">
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(v)} title="Editar">
@@ -425,7 +494,7 @@ export function VariablesPanel({ store }: { store: EditorStore }) {
         {showSystem ? "▾" : "▸"} Do sistema ({SYSTEM_VARIABLES.length})
       </button>
       {showSystem && (
-        <ul className="max-h-56 space-y-0.5 overflow-y-auto px-2 pb-2">
+        <ul className="space-y-0.5 px-2">
           {SYSTEM_VARIABLES.map((v) => (
             <li key={v.name} className="rounded-md px-2 py-1 text-xs">
               <span className="font-mono text-brand-700">{`{${v.name}}`}</span>
@@ -450,14 +519,28 @@ export function VariablesPanel({ store }: { store: EditorStore }) {
           ))}
         </ul>
       )}
-      {editing && <VariableForm store={store} variable={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      </div>
+      {editing && <VariableForm store={store} variable={editing === "new" ? null : editing} initialName={newName} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function VariableForm({ store, variable, onClose }: { store: EditorStore; variable: CustomVariable | null; onClose: () => void }) {
+const EDIT = "M4 20h4L19 9l-4-4L4 16zM14 6l4 4";
+
+function VariableForm({
+  store,
+  variable,
+  initialName = "",
+  onClose,
+}: {
+  store: EditorStore;
+  variable: CustomVariable | null;
+  /** Name of a new variable (a tag placed in the text before it existed). */
+  initialName?: string;
+  onClose: () => void;
+}) {
   const doc = store.getState().doc;
-  const [name, setName] = useState(variable?.name ?? "");
+  const [name, setName] = useState(variable?.name ?? initialName);
   const [label, setLabel] = useState(variable?.label ?? "");
   const [kind, setKind] = useState<CustomVariable["source"]["kind"]>(variable?.source.kind ?? "fixed");
   const [value, setValue] = useState(
