@@ -27,8 +27,8 @@ import {
   cellAt,
   documentColors,
   expandRange,
-  layoutText,
   layoutTable,
+  layoutTextElement,
   locate,
   moveElements,
   moveLineEnd,
@@ -56,7 +56,7 @@ import { PageDrawing } from "./SvgPage";
 import { resources } from "./resources";
 import { TextEditor } from "./TextEditor";
 import { ElementFormatBar, barPosition } from "./FormatBar";
-import { fixTextBox, limitTextWidth } from "./actions";
+import { fixBox, limitTextWidth } from "./actions";
 import { useEditor, type EditorStore } from "./store";
 import { displayValues } from "./useLayout";
 import { signatureConflicts, signatureZones } from "./signature";
@@ -158,7 +158,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     const found = editingId ? locate(page.elements, editingId) : null;
     const el = found?.element;
     if (!el || el.type !== "text" || !el.fitText || el.box !== "fixed") return 1;
-    return layoutText(el, el.width, el.height, { box: "fixed", wrap: el.wrap, fit: true }, { fonts: resources.provider, values }).scale;
+    return layoutTextElement(el, { fonts: resources.provider, values }).scale;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, editingId, values, pageLayout]);
   const tableHeights = useMemo(() => new Map([...tables].map(([id, t]) => [id, t.layout.height])), [tables]);
@@ -240,6 +240,11 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
       if (el.type === "group") {
         const inner = deepHit(el.children, point, m);
         if (inner) return inner;
+        // a group with a background or border: its box is a target too
+        if (el.background || el.border) {
+          const [gx, gy] = apply(invert(m), point[0], point[1]);
+          if (gx >= 0 && gx <= el.width && gy >= 0 && gy <= el.height) return el;
+        }
         continue;
       }
       const [lx, ly] = apply(invert(m), point[0], point[1]);
@@ -481,7 +486,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         const box = resizeBox(d.el, d.handle, du, dv, keep);
         // resizing an automatic text box: only the width keeps the height automatic, anything else fixes it
         const widthOnly = d.handle === "e" || d.handle === "w";
-        store.previewPage(() => updateElements(d.base, [d.id], (current) => fixTextBox(applyBox(current, box), widthOnly)));
+        store.previewPage(() => updateElements(d.base, [d.id], (current) => fixBox(applyBox(current, box), widthOnly)));
       },
       () => store.endGesture()
     );
@@ -558,15 +563,17 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   let textOverlay: ReactNode = null;
   if (editing && editing.element.type === "text") {
     const el = editing.element;
+    // the text sits inside the padding (Margem interna)
+    const pad = el.padding ?? 0;
     textOverlay = (
       <TextEditor
         key={el.id}
         store={store}
         elementId={el.id}
         content={el}
-        matrix={worldMatrix(page, el.id)!}
-        width={el.width}
-        height={el.height}
+        matrix={pad ? multiplyMatrix(worldMatrix(page, el.id)!, translate(pad, pad)) : worldMatrix(page, el.id)!}
+        width={Math.max(0, el.width - 2 * pad)}
+        height={Math.max(0, el.height - 2 * pad)}
         zoom={z}
         doc={doc}
         templateColors={templateColors}
@@ -765,8 +772,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
             )}
             {singleEl && singleMatrix && !singleLocked && !editingId && singleEl.type !== "line" && (
               <>
-                {singleEl.type !== "group" &&
-                  HANDLES.map((h) => {
+                {HANDLES.map((h) => {
                     const box = hitBox(singleEl, tableHeights);
                     const [x, y] = apply(singleMatrix, box.x + HANDLE_POS[h][0] * box.width, box.y + HANDLE_POS[h][1] * box.height);
                     return (

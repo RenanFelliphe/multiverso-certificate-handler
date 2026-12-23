@@ -9,12 +9,15 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import {
+  applyBox,
   cellAt,
+  childrenSpacing,
   documentColors,
+  elementsSpacing,
   insertTableColumn,
   insertTableRow,
   pageDimensions,
-  layoutText,
+  layoutTextElement,
   locate,
   mergeCells,
   removeTableColumn,
@@ -24,9 +27,15 @@ import {
   updateCell,
   updateElements,
   variantOf,
+  type AlignMode,
+  type BoxLook,
   type Element,
+  type GroupElement,
   type Fill,
   type ImageFit,
+  type Page,
+  type Spacing,
+  type StackAxis,
   type TextBox,
   type TextWrap,
   type Stroke,
@@ -36,7 +45,20 @@ import {
   type TextStyle,
 } from "@certificados/template-engine";
 import { Button } from "@/components/ui";
-import { alignSelection, distributeSelection, fixTextBox, groupSelection, ungroupSelection, withTextBox } from "./actions";
+import {
+  alignInGroup,
+  alignSelection,
+  distributeInGroup,
+  distributeSelection,
+  fixBox,
+  groupSelection,
+  stackInGroup,
+  stackSelection,
+  ungroupSelection,
+  withTextBox,
+  wrapImage,
+  wrapToContent,
+} from "./actions";
 import { ColorPicker } from "./ColorPicker";
 import { AssetPicker, FontUploadDialog } from "./dialogs";
 import { PanelTitle } from "./panels";
@@ -64,7 +86,8 @@ function NumField({
   presets,
 }: {
   label: string;
-  value: number;
+  /** null = no single value (e.g. different gaps): the field shows "—". */
+  value: number | null;
   onChange: (value: number) => void;
   step?: number;
   min?: number;
@@ -76,7 +99,7 @@ function NumField({
 }) {
   // what is being typed; null = shows the value
   const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? String(value);
+  const text = draft ?? (value === null ? "" : String(value));
   const commit = (raw: string) => {
     const n = Number(raw.replace(",", "."));
     if (!Number.isFinite(n) || raw.trim() === "") return;
@@ -93,6 +116,7 @@ function NumField({
           disabled={disabled}
           className="w-full min-w-0 rounded-lg bg-transparent px-2 py-1 text-xs tabular-nums outline-none disabled:text-ink-300"
           value={text}
+          placeholder={value === null ? "—" : undefined}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => {
             commit(e.target.value);
@@ -122,7 +146,7 @@ function NumField({
               aria-label={`${label}: valores comuns`}
               title="Valores comuns"
               disabled={disabled}
-              value={presets.includes(value) ? String(value) : ""}
+              value={value !== null && presets.includes(value) ? String(value) : ""}
               onChange={(e) => {
                 if (!e.target.value) return;
                 setDraft(null);
@@ -172,7 +196,7 @@ export function PropertiesPanel({ store }: { store: EditorStore }) {
   const page = doc.pages[pageIndex];
 
   if (selection.length === 0) return <PageProperties />;
-  if (selection.length > 1) return <MultiProperties store={store} count={selection.length} />;
+  if (selection.length > 1) return <MultiProperties store={store} page={page} selection={selection} />;
 
   const found = locate(page.elements, selection[0]);
   if (!found) return null;
@@ -180,18 +204,19 @@ export function PropertiesPanel({ store }: { store: EditorStore }) {
   const update = (fn: (el: Element) => Element, key?: string) =>
     store.commitPage((p) => updateElements(p, [el.id], fn), key ? { coalesce: `${key}:${el.id}` } : {});
   const colors = documentColors(doc);
+  const ctx = { fonts: resources.provider, values: displayValues(doc) };
 
   return (
     <div className="text-xs">
       <Section title="Alinhar na página">
-        <AlignButtons store={store} />
+        <AlignButtons onAlign={(mode) => alignSelection(store, mode)} />
       </Section>
 
-      <Section title={el.type === "group" ? "Grupo" : "Posição e tamanho"}>
+      <Section title="Posição e tamanho">
         <div className="grid grid-cols-2 gap-2">
           <NumField label="X" suffix="mm" value={toMm(el.x)} step={0.5} onChange={(v) => update((x) => ({ ...x, x: toPt(v) }), "x")} disabled={el.locked} />
           <NumField label="Y" suffix="mm" value={toMm(el.y)} step={0.5} onChange={(v) => update((x) => ({ ...x, y: toPt(v) }), "y")} disabled={el.locked} />
-          {el.type !== "group" && el.type !== "table" && (
+          {el.type !== "table" && (
             <div className="col-span-2 flex items-end gap-1">
               <div className="min-w-0 flex-1">
                 <NumField label="Largura" suffix="mm" min={0.4} value={toMm(el.width)} step={0.5} onChange={(v) => update((x) => resizeTo(x, toPt(v), null), "w")} disabled={el.locked} />
@@ -207,21 +232,25 @@ export function PropertiesPanel({ store }: { store: EditorStore }) {
           <NumField label="Rotação" suffix="°" value={el.rotation} min={-360} max={360} onChange={(v) => update((x) => ({ ...x, rotation: v }), "rot")} disabled={el.locked} />
           <NumField label="Opacidade" suffix="%" value={Math.round(el.opacity * 100)} min={0} max={100} step={5} onChange={(v) => update((x) => ({ ...x, opacity: v / 100 }), "op")} />
         </div>
-        {el.type === "group" && (
-          <Button variant="secondary" onClick={() => ungroupSelection(store)}>
-            Desagrupar
-          </Button>
-        )}
       </Section>
+
+      {el.type === "group" && <GroupSection store={store} group={el} onChange={(patch, key) => update((x) => ({ ...x, ...patch }) as Element, key)} onWrap={() => wrapToContent(store, el.id, ctx)} />}
+
+      {(el.type === "text" || el.type === "group") && (
+        <BoxLookSection look={el} colors={colors} onChange={(patch, key) => update((x) => ({ ...x, ...patch }) as Element, key)} />
+      )}
 
       {el.type === "text" && (
         <>
           <Section title="Layout">
-            <BoxField box={el.box} onChange={(box) => update((x) => withTextBox(x as typeof el, box, pageDimensions(doc).width, { fonts: resources.provider, values: displayValues(doc) }), "box")} />
+            <BoxField box={el.box} onChange={(box) => update((x) => withTextBox(x as typeof el, box, pageDimensions(doc).width, ctx), "box")} />
+            {el.box !== "auto" && <WrapField wrap={el.wrap} onChange={(wrap) => update((x) => ({ ...(x as typeof el), wrap }), "wrap")} />}
+            {el.box === "fixed" && !el.fitText && (
+              <WrapButton hint="Ajustar caixa: a caixa envolve o texto agora (continua com tamanho fixo)" onClick={() => wrapToContent(store, el.id, ctx)} />
+            )}
           </Section>
           <TextFormatting store={store} el={el} colors={colors} onWhole={(fn, key) => update((x) => fn(x as typeof el), key)}>
             <ParagraphControls content={el} onChange={(content, key) => update((x) => ({ ...x, ...content }) as Element, key)} />
-            {el.box !== "auto" && <WrapField wrap={el.wrap} onChange={(wrap) => update((x) => ({ ...(x as typeof el), wrap }), "wrap")} />}
           </TextFormatting>
         </>
       )}
@@ -237,15 +266,24 @@ export function PropertiesPanel({ store }: { store: EditorStore }) {
       {(el.type === "ellipse" || el.type === "polygon") && (
         <Section title={el.type === "ellipse" ? "Elipse" : "Polígono"}>
           {el.type === "polygon" && (
-            <NumField label="Número de lados" value={el.sides} min={3} max={20} onChange={(v) => update((x) => ({ ...x, sides: Math.round(v) }) as Element)} />
+            <div className="grid grid-cols-2 gap-2">
+              <NumField label="Número de lados" value={el.sides} min={3} max={20} onChange={(v) => update((x) => ({ ...x, sides: Math.round(v) }) as Element)} />
+              {el.sides === 4 && (
+                <NumField label="Arredondamento" suffix="pt" min={0} max={1000} value={el.radius ?? 0} onChange={(radius) => update((x) => ({ ...x, radius: radius || undefined }) as Element, "radius")} />
+              )}
+            </div>
           )}
           {el.type === "ellipse" && (
             <Button variant="ghost" onClick={() => update((x) => ({ ...x, height: x.width }))}>
               Tornar círculo
             </Button>
           )}
-          <FillField fill={el.fill} colors={colors} onChange={(fill) => update((x) => ({ ...x, fill }) as Element, "fill")} />
-          <StrokeFields stroke={el.stroke} colors={colors} onChange={(stroke) => update((x) => ({ ...x, stroke }) as Element, "stroke")} />
+          <StrokeFields
+            lead={<FillField fill={el.fill} colors={colors} onChange={(fill) => update((x) => ({ ...x, fill }) as Element, "fill")} />}
+            stroke={el.stroke}
+            colors={colors}
+            onChange={(stroke) => update((x) => ({ ...x, stroke }) as Element, "stroke")}
+          />
         </Section>
       )}
 
@@ -299,10 +337,12 @@ function resizeTo(el: Element, width: number | null, height: number | null): Ele
     const sy = el.height > 0 ? h / el.height : 1;
     return { ...el, width: w, height: h, from: { x: el.from.x * sx, y: el.from.y * sy }, to: { x: el.to.x * sx, y: el.to.y * sy } };
   }
-  return fixTextBox({ ...el, width: w, height: h }, height === null);
+  // a group only moves its edges (its items stay)
+  if (el.type === "group") return fixBox(applyBox(el, { x: el.x, y: el.y, width: w, height: h, rotation: el.rotation }));
+  return fixBox({ ...el, width: w, height: h }, height === null);
 }
 
-function AlignButtons({ store, multi = false }: { store: EditorStore; multi?: boolean }) {
+function AlignButtons({ onAlign, label, disabled }: { onAlign: (mode: AlignMode) => void; label?: string; disabled?: boolean }) {
   const modes = [
     ["left", "Alinhar à esquerda", "M4 4v16M8 8h10M8 16h6"],
     ["hcenter", "Centralizar na horizontal", "M12 4v16M6 8h12M8 16h8"],
@@ -313,10 +353,18 @@ function AlignButtons({ store, multi = false }: { store: EditorStore; multi?: bo
   ] as const;
   return (
     <div>
-      {multi && <span className="block text-[10px] font-semibold text-ink-400">Alinhar entre si</span>}
+      {label && <span className="block text-[10px] font-semibold text-ink-400">{label}</span>}
       <div className="mt-0.5 flex gap-1">
         {modes.map(([mode, title, d]) => (
-          <button key={mode} type="button" title={title} aria-label={title} onClick={() => alignSelection(store, mode)} className="flex h-7 flex-1 items-center justify-center rounded-md border border-ink-200 text-ink-600 hover:bg-ink-50">
+          <button
+            key={mode}
+            type="button"
+            title={title}
+            aria-label={title}
+            disabled={disabled}
+            onClick={() => onAlign(mode)}
+            className="flex h-7 flex-1 items-center justify-center rounded-md border border-ink-200 text-ink-600 hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-30"
+          >
             <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
               <path d={d} />
             </svg>
@@ -327,22 +375,23 @@ function AlignButtons({ store, multi = false }: { store: EditorStore; multi?: bo
   );
 }
 
-function MultiProperties({ store, count }: { store: EditorStore; count: number }) {
+/**
+ * Several items selected: the same arrangement as a group's (aligned to
+ * each other, spaced, distributed) without grouping them.
+ */
+function MultiProperties({ store, page, selection }: { store: EditorStore; page: Page; selection: string[] }) {
+  const visible = selection.filter((id) => !locate(page.elements, id)?.element.hidden).length;
   return (
     <div className="text-xs">
-      <Section title={`${count} itens selecionados`}>
-        <AlignButtons store={store} multi />
-        <div>
-          <span className="block text-[10px] font-semibold text-ink-400">Distribuir (3 ou mais)</span>
-          <div className="mt-0.5 flex gap-1">
-            <button type="button" className={toggleClass(false)} disabled={count < 3} onClick={() => distributeSelection(store, "horizontal")}>
-              Horizontal
-            </button>
-            <button type="button" className={toggleClass(false)} disabled={count < 3} onClick={() => distributeSelection(store, "vertical")}>
-              Vertical
-            </button>
-          </div>
-        </div>
+      <Section title={`${selection.length} itens selecionados`}>
+        <ItemsArrangement
+          alignLabel="Alinhar itens entre si"
+          count={visible}
+          spacing={elementsSpacing(page, selection)}
+          onAlign={(mode) => alignSelection(store, mode)}
+          onStack={(axis, gap) => stackSelection(store, axis, gap)}
+          onDistribute={(axis) => distributeSelection(store, axis)}
+        />
         <Button variant="secondary" onClick={() => groupSelection(store)}>
           Agrupar (Ctrl+G)
         </Button>
@@ -432,22 +481,22 @@ function TextFormatting({
   const doc = useEditor(store, (s) => s.doc);
   const stretch = editing && !editing.empty ? editing : null;
   // the size the text takes in the box (variable size)
-  const scale = el.fitText ? layoutText(el, el.width, el.height, { box: "fixed", wrap: el.wrap, fit: true }, { fonts: resources.provider, values: displayValues(doc) }).scale : 1;
+  const scale = el.fitText ? layoutTextElement(el, { fonts: resources.provider, values: displayValues(doc) }).scale : 1;
   return (
     <TextStyleSection
-        title={stretch ? "Texto — trecho selecionado" : "Texto"}
-        style={stretch ? stretch.style : el.style}
-        fit={{
-          on: Boolean(el.fitText),
-          scale,
-          onToggle: () => onWhole((x) => ({ ...x, fitText: !x.fitText, box: "fixed" })),
-        }}
-        colors={colors}
-        onChange={(style, key) => (stretch ? stretch.apply(style) : onWhole((x) => applyWholeStyle(x, style), key))}
-        extra={<CaseButton disabled={Boolean(editing)} onPick={(mode) => onWhole((x) => changeCase(x, mode))} />}
-      >
-        {children}
-      </TextStyleSection>
+      title={stretch ? "Texto — trecho selecionado" : "Texto"}
+      style={stretch ? stretch.style : el.style}
+      fit={{
+        on: Boolean(el.fitText),
+        scale,
+        onToggle: () => onWhole((x) => ({ ...x, fitText: !x.fitText, box: "fixed" })),
+      }}
+      colors={colors}
+      onChange={(style, key) => (stretch ? stretch.apply(style) : onWhole((x) => applyWholeStyle(x, style), key))}
+      extra={<CaseButton disabled={Boolean(editing)} onPick={(mode) => onWhole((x) => changeCase(x, mode))} />}
+    >
+      {children}
+    </TextStyleSection>
   );
 }
 
@@ -823,6 +872,237 @@ function WrapField({ wrap, onChange }: { wrap: TextWrap; onChange: (wrap: TextWr
 }
 
 // ---------------------------------------------------------------------
+// Group and box look
+// ---------------------------------------------------------------------
+
+/** Ajustar caixa: one-off, the box wraps its content (its mode stays). */
+function WrapButton({ hint, onClick, compact = false }: { hint: string; onClick: () => void; compact?: boolean }) {
+  const icon = toolIcon("M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z");
+  if (compact) {
+    return (
+      <button type="button" title={hint} aria-label="Ajustar caixa" onClick={onClick} className="flex h-[26px] w-7 shrink-0 items-center justify-center rounded-md border border-ink-200 text-ink-500 hover:bg-ink-50 hover:text-ink-800">
+        {icon}
+      </button>
+    );
+  }
+  return (
+    <button type="button" title={hint} onClick={onClick} className={boxActionClass(false)}>
+      {icon}
+      Ajustar caixa
+    </button>
+  );
+}
+
+/** A button of the box's actions (Ajustar caixa, Recortar conteúdo): side by side, the label wraps in a narrow column. */
+const boxActionClass = (active: boolean) =>
+  `flex min-h-7 w-full flex-1 items-center justify-center gap-1.5 rounded-md border px-1.5 py-1 text-center text-xs leading-tight font-semibold transition-colors ${
+    active ? "border-brand-500 bg-brand-50 text-brand-800" : "border-ink-200 text-ink-600 hover:bg-ink-50"
+  }`;
+
+/**
+ * Recortar conteúdo (`clip`): what passes the box doesn't show, in the PDF
+ * either. Only offered where the content can pass the box and that is
+ * allowed — a group with a fixed box (a text that passes its box is an
+ * error to fix, see design §9.5).
+ */
+function ClipButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      title={on ? "Recortar conteúdo: ligado — o que passa da caixa não aparece (nem no PDF). Clique para desligar" : "Recortar conteúdo: o que passar da caixa não aparece (nem no PDF)"}
+      className={boxActionClass(on)}
+      onClick={() => onChange(!on)}
+    >
+      {toolIcon("M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13")}
+      Recortar conteúdo
+    </button>
+  );
+}
+
+const GROUP_BOX_OPTIONS: { value: GroupElement["box"]; label: string; hint: string; icon: string }[] = [
+  {
+    value: "auto",
+    label: "Ajustar ao conteúdo",
+    hint: "Ajustar ao conteúdo: a caixa do grupo sempre envolve os itens (mais a margem interna), e no PDF acompanha o tamanho real dos textos",
+    icon: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z",
+  },
+  { value: "fixed", label: "Tamanho fixo", hint: "Tamanho fixo: a caixa mantém o tamanho; o que passar dela pode ser cortado", icon: "M4 4h16v16H4zM9 9h6v6H9z" },
+];
+
+/** Default gap when lining items up without one (pt). */
+const DEFAULT_GAP = 8;
+
+/**
+ * The group editor: how its box sizes itself, its items aligned to it
+ * and spaced (side by side or stacked, a gap apart, or distributed), and
+ * ungrouping.
+ */
+function GroupSection({
+  store,
+  group,
+  onChange,
+  onWrap,
+}: {
+  store: EditorStore;
+  group: GroupElement;
+  onChange: (patch: Partial<GroupElement>, key?: string) => void;
+  onWrap: () => void;
+}) {
+  return (
+    <Section title={`Grupo (${group.children.length} ${group.children.length === 1 ? "item" : "itens"})`}>
+      <div>
+        <span className="block text-[10px] font-semibold text-ink-400">Layout</span>
+        <div className="mt-0.5 flex gap-1" role="group" aria-label="Tamanho do grupo">
+          {GROUP_BOX_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              title={o.hint}
+              aria-label={o.label}
+              aria-pressed={group.box === o.value}
+              className={`${toggleClass(group.box === o.value)} flex items-center justify-center gap-1.5`}
+              // wrapping its items, nothing passes the box: the cut goes (it would only hide in the corners)
+              onClick={() => onChange(o.value === "auto" ? { box: o.value, clip: undefined } : { box: o.value })}
+            >
+              {toolIcon(o.icon)}
+              <span className="text-[11px]">{o.value === "auto" ? "Conteúdo" : "Fixo"}</span>
+            </button>
+          ))}
+        </div>
+        {/* only a fixed box can be smaller than its items: both actions are about that */}
+        {group.box === "fixed" && (
+          <div className="mt-1 flex gap-1">
+            <WrapButton hint="Ajustar caixa: a caixa envolve os itens agora, uma vez (continua com tamanho fixo)" onClick={onWrap} />
+            <ClipButton on={Boolean(group.clip)} onChange={(clip) => onChange({ clip: clip || undefined })} />
+          </div>
+        )}
+      </div>
+
+      <ItemsArrangement
+        alignLabel={group.box === "auto" ? "Alinhar itens entre si" : "Alinhar itens na caixa do grupo"}
+        count={group.children.filter((c) => !c.hidden).length}
+        spacing={childrenSpacing(group)}
+        disabled={group.locked}
+        onAlign={(mode) => alignInGroup(store, mode)}
+        onStack={(axis, gap) => stackInGroup(store, axis, gap)}
+        onDistribute={(axis) => distributeInGroup(store, axis)}
+      />
+      <Button variant="secondary" onClick={() => ungroupSelection(store)}>
+        Desagrupar
+      </Button>
+    </Section>
+  );
+}
+
+/**
+ * Alinhar itens entre si, espaçamento entre itens (lado a lado ou
+ * empilhados, um espaço entre eles) e distribuir: the same controls for
+ * the items of a group and for several items selected without grouping
+ * them (MultiProperties).
+ */
+function ItemsArrangement({
+  alignLabel,
+  count,
+  spacing,
+  disabled = false,
+  onAlign,
+  onStack,
+  onDistribute,
+}: {
+  alignLabel: string;
+  /** Visible items taking part. */
+  count: number;
+  spacing: Spacing | null;
+  disabled?: boolean;
+  onAlign: (mode: AlignMode) => void;
+  onStack: (axis: StackAxis, gap: number) => void;
+  onDistribute: (axis: StackAxis) => void;
+}) {
+  const axis = spacing?.axis ?? "horizontal";
+  const gap = spacing?.gap ?? null;
+  const stack = (a: StackAxis) => onStack(a, spacing?.gap ?? DEFAULT_GAP);
+  return (
+    <>
+      <AlignButtons label={alignLabel} disabled={disabled} onAlign={onAlign} />
+
+      <div>
+        <span className="block text-[10px] font-semibold text-ink-400">Espaçamento entre itens</span>
+        <div className="mt-0.5 flex items-end gap-1">
+          <button
+            type="button"
+            title="Lado a lado: um depois do outro, na horizontal"
+            aria-label="Lado a lado"
+            aria-pressed={spacing?.axis === "horizontal"}
+            disabled={disabled || count < 2}
+            className={`${toggleClass(spacing?.axis === "horizontal")} flex items-center justify-center`}
+            onClick={() => stack("horizontal")}
+          >
+            {toolIcon("M3 6h6v12H3zM15 6h6v12h-6zM11 12h2")}
+          </button>
+          <button
+            type="button"
+            title="Empilhados: um embaixo do outro, na vertical"
+            aria-label="Empilhados"
+            aria-pressed={spacing?.axis === "vertical"}
+            disabled={disabled || count < 2}
+            className={`${toggleClass(spacing?.axis === "vertical")} flex items-center justify-center`}
+            onClick={() => stack("vertical")}
+          >
+            {toolIcon("M6 3h12v6H6zM6 15h12v6H6zM12 11v2")}
+          </button>
+          <div className="w-[5.5rem] shrink-0">
+            <NumField
+              label={spacing && gap === null ? "Espaço (variado)" : "Espaço"}
+              suffix="pt"
+              min={-500}
+              max={1000}
+              value={count < 2 ? null : gap}
+              disabled={disabled || count < 2}
+              onChange={(v) => onStack(axis, v)}
+            />
+          </div>
+        </div>
+        {count >= 2 && !spacing && <p className="mt-1 text-[11px] text-ink-400">Os itens se sobrepõem: escolha lado a lado ou empilhados para enfileirá-los.</p>}
+      </div>
+      <div>
+        <span className="block text-[10px] font-semibold text-ink-400">Distribuir (espaços iguais, 3 ou mais)</span>
+        <div className="mt-0.5 flex gap-1">
+          <button type="button" className={toggleClass(false)} disabled={disabled || count < 3} onClick={() => onDistribute("horizontal")}>
+            Horizontal
+          </button>
+          <button type="button" className={toggleClass(false)} disabled={disabled || count < 3} onClick={() => onDistribute("vertical")}>
+            Vertical
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The box of a text or group: background, border, rounded corners and
+ * padding (Margem interna). Recortar conteúdo is in the group's Layout
+ * (ClipButton), where it applies.
+ */
+function BoxLookSection({ look, colors, onChange }: { look: BoxLook; colors: string[]; onChange: (patch: BoxLook, key?: string) => void }) {
+  return (
+    <Section title="Caixa">
+      <StrokeFields
+        lead={<FillField label="Fundo" fill={look.background ?? null} colors={colors} onChange={(background) => onChange({ background: background ?? undefined }, "bg")} />}
+        stroke={look.border ?? null}
+        colors={colors}
+        onChange={(border) => onChange({ border: border ?? undefined }, "border")}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <NumField label="Arredondamento" suffix="pt" min={0} max={1000} value={look.radius ?? 0} onChange={(radius) => onChange({ radius: radius || undefined }, "radius")} />
+        <NumField label="Margem interna" suffix="pt" min={0} max={500} value={look.padding ?? 0} onChange={(padding) => onChange({ padding: padding || undefined }, "padding")} />
+      </div>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------------
 // Image, fill and stroke
 // ---------------------------------------------------------------------
 
@@ -883,6 +1163,12 @@ function ImageSection({ el, onChange }: { el: Extract<Element, { type: "image" }
           </button>
         ))}
       </div>
+      <div className="flex items-end gap-1">
+        <div className="min-w-0 flex-1">
+          <NumField label="Arredondamento" suffix="pt" min={0} max={1000} value={el.radius ?? 0} onChange={(radius) => onChange({ radius: radius || undefined })} />
+        </div>
+        {wrapImage(el) && <WrapButton compact hint="Ajustar caixa: a caixa fica do tamanho da imagem, sem as faixas vazias" onClick={() => onChange(wrapImage(el) ?? {})} />}
+      </div>
       <Button variant="secondary" onClick={() => setPicking(true)}>
         Trocar imagem
       </Button>
@@ -901,12 +1187,12 @@ function ImageSection({ el, onChange }: { el: Extract<Element, { type: "image" }
   );
 }
 
-function FillField({ fill, colors, onChange }: { fill: Fill | null; colors: string[]; onChange: (fill: Fill | null) => void }) {
+function FillField({ fill, colors, onChange, label = "Preenchimento" }: { fill: Fill | null; colors: string[]; onChange: (fill: Fill | null) => void; label?: string }) {
   return (
-    <div>
-      <span className="block text-[10px] font-semibold text-ink-400">Preenchimento</span>
+    <div className="min-w-0">
+      <span className="block text-[10px] font-semibold text-ink-400">{label}</span>
       <ColorPicker
-        label="Preenchimento"
+        label={label}
         allowNone
         color={fill?.color ?? null}
         opacity={fill?.opacity ?? 1}
@@ -917,20 +1203,39 @@ function FillField({ fill, colors, onChange }: { fill: Fill | null; colors: stri
   );
 }
 
-function StrokeFields({ stroke, colors, onChange, required = false }: { stroke: Stroke | null; colors: string[]; onChange: (stroke: Stroke | null) => void; required?: boolean }) {
+/**
+ * Border color, then its width and style. `lead` (a fill) sits beside the
+ * color, in the same two-column grid as the other fields.
+ */
+function StrokeFields({
+  stroke,
+  colors,
+  onChange,
+  required = false,
+  lead,
+}: {
+  stroke: Stroke | null;
+  colors: string[];
+  onChange: (stroke: Stroke | null) => void;
+  required?: boolean;
+  lead?: ReactNode;
+}) {
   const base: Stroke = stroke ?? { color: "#333333", opacity: 1, width: 1, style: "solid" };
   return (
     <div className="space-y-2">
-      <div>
-        <span className="block text-[10px] font-semibold text-ink-400">Borda</span>
-        <ColorPicker
-          label="Cor da borda"
-          allowNone={!required}
-          color={stroke?.color ?? null}
-          opacity={stroke?.opacity ?? 1}
-          templateColors={colors}
-          onChange={(color, opacity) => onChange(color ? { ...base, color, opacity } : null)}
-        />
+      <div className="grid grid-cols-2 gap-2">
+        {lead}
+        <div className={lead ? "min-w-0" : "col-span-2 min-w-0"}>
+          <span className="block text-[10px] font-semibold text-ink-400">Borda</span>
+          <ColorPicker
+            label="Cor da borda"
+            allowNone={!required}
+            color={stroke?.color ?? null}
+            opacity={stroke?.opacity ?? 1}
+            templateColors={colors}
+            onChange={(color, opacity) => onChange(color ? { ...base, color, opacity } : null)}
+          />
+        </div>
       </div>
       {stroke && (
         <div className="grid grid-cols-2 gap-2">

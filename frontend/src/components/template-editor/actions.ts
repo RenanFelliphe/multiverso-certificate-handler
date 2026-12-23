@@ -4,10 +4,13 @@
 import {
   LIMITS,
   PAGE_SIZES,
+  alignChildren,
   alignElements,
   cloneWithNewIds,
+  distributeChildren,
   distributeElements,
   duplicateElements,
+  fitImage,
   fitTextFrame,
   groupElements,
   locate,
@@ -16,20 +19,25 @@ import {
   pageDimensions,
   removeElements,
   reorderElements,
+  stackChildren,
+  stackElements,
   syncTableBox,
   ungroupElement,
   updateElements,
+  wrapContent,
   type AlignMode,
   type CustomVariable,
   type Element,
   type Page,
   type ReorderMode,
+  type StackAxis,
   type TableElement,
   type TemplateDocument,
   type TextBox,
   type TextContext,
 } from "@certificados/template-engine";
 import type { AssetView } from "@/lib/templates";
+import { resources } from "./resources";
 import { newId, type EditorStore } from "./store";
 
 /** Changes the paper size of every page; warns about items left outside it. */
@@ -109,13 +117,14 @@ export const makeText = (c: { x: number; y: number }): Element => ({
   paragraphs: [{ ...PARAGRAPH, align: "center", runs: [{ text: "Texto" }] }],
 });
 
-/** A variable text box whose size the user sets becomes fixed (other elements unchanged). */
 /**
- * A text box resized by hand (handles, width/height fields), as in Figma:
- * changing only the width keeps the height automatic (the text wraps at
- * the new width); changing the height fixes the size.
+ * A box resized by hand (handles, width/height fields), as in Figma: a
+ * text changing only the width keeps the height automatic (the text wraps
+ * at the new width); changing the height fixes the size. A group that
+ * wrapped its items gets a fixed size. Other elements unchanged.
  */
-export const fixTextBox = (el: Element, widthOnly = false): Element => {
+export const fixBox = (el: Element, widthOnly = false): Element => {
+  if (el.type === "group") return el.box === "auto" ? { ...el, box: "fixed" } : el;
   if (el.type !== "text" || el.box === "fixed") return el;
   return { ...el, box: widthOnly ? "autoHeight" : "fixed" };
 };
@@ -257,6 +266,81 @@ export function distributeSelection(store: EditorStore, axis: "horizontal" | "ve
   const result = distributeElements(store.page, selection, axis);
   store.commitPage(() => result.page);
   if (result.ignored) store.notify(`${result.ignored} item(ns) bloqueado(s) ficaram de fora`);
+}
+
+/** The selected items side by side (horizontal) or stacked (vertical), `gap` pt apart, without grouping them. */
+export function stackSelection(store: EditorStore, axis: StackAxis, gap: number) {
+  const { selection } = store.getState();
+  if (selection.length < 2) return;
+  const result = stackElements(store.page, selection, axis, gap);
+  store.commitPage(() => result.page, { coalesce: `gap:${selection.join(",")}` });
+  if (result.ignored) store.notify(`${result.ignored} item(ns) bloqueado(s) não se moveram`);
+}
+
+// ---------------------------------------------------------------------
+// Group editor: its items aligned and spaced inside it (one undo step
+// each; a group that wraps its items then follows them)
+// ---------------------------------------------------------------------
+
+/** The selected group, when the selection is exactly one group. */
+function selectedGroup(store: EditorStore): string | null {
+  const { selection } = store.getState();
+  if (selection.length !== 1) return null;
+  const found = locate(store.page.elements, selection[0]);
+  return found?.element.type === "group" ? found.element.id : null;
+}
+
+const lockedNote = (store: EditorStore, ignored: number) => ignored && store.notify(`${ignored} item(ns) bloqueado(s) não se moveram`);
+
+export function alignInGroup(store: EditorStore, mode: AlignMode) {
+  const id = selectedGroup(store);
+  if (!id) return;
+  const result = alignChildren(store.page, id, mode);
+  store.commitPage(() => result.page);
+  lockedNote(store, result.ignored);
+}
+
+/** Items side by side (horizontal) or stacked (vertical), `gap` pt apart. */
+export function stackInGroup(store: EditorStore, axis: StackAxis, gap: number) {
+  const id = selectedGroup(store);
+  if (!id) return;
+  const result = stackChildren(store.page, id, axis, gap);
+  store.commitPage(() => result.page, { coalesce: `gap:${id}` });
+  lockedNote(store, result.ignored);
+}
+
+export function distributeInGroup(store: EditorStore, axis: StackAxis) {
+  const id = selectedGroup(store);
+  if (!id) return;
+  const result = distributeChildren(store.page, id, axis);
+  store.commitPage(() => result.page);
+}
+
+/**
+ * Ajustar caixa: the box wraps its content once — a text its text, a
+ * group its items (plus the padding), an image the picture itself (with
+ * "caber", the empty bands go). The box stays in its mode: later changes
+ * don't follow.
+ */
+export function wrapToContent(store: EditorStore, id: string, ctx: TextContext) {
+  store.commitPage((p) =>
+    updateElements(p, [id], (el) => {
+      if (el.type === "image") return wrapImage(el) ?? el;
+      return wrapContent(el, ctx) ?? el;
+    })
+  );
+}
+
+type ImageEl = Extract<Element, { type: "image" }>;
+
+/** An image box shrunk to the picture shown with "caber" (same center); null when it already fits. */
+export function wrapImage(el: ImageEl): ImageEl | null {
+  const view = resources.asset(el.assetId)?.view;
+  if (el.fit !== "contain" || !view || !(view.width > 0 && view.height > 0)) return null;
+  const rect = fitImage("contain", view, { x: 0, y: 0, width: el.width, height: el.height });
+  if (Math.abs(rect.width - el.width) < 0.01 && Math.abs(rect.height - el.height) < 0.01) return null;
+  // centered in the box: the center stays, so the rotation doesn't move it
+  return { ...el, x: el.x + rect.x, y: el.y + rect.y, width: rect.width, height: rect.height };
 }
 
 export function reorderSelection(store: EditorStore, mode: ReorderMode) {

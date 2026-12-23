@@ -192,13 +192,13 @@ neste elemento, §15.1).
 
 | Tipo | Campos próprios |
 |---|---|
-| `text` | `paragraphs[]` → `runs[]` (`text` ou `variable`, com estilo do trecho); estilo base; `verticalAlign` (topo/meio/base); `box` (`auto`/`autoHeight`/`fixed`), `wrap` (`word`/`char`) e `fitText` (§9.3) |
-| `image` | `assetId`, `fit` (preencher/caber/esticar), `keepAspect` |
+| `text` | `paragraphs[]` → `runs[]` (`text` ou `variable`, com estilo do trecho); estilo base; `verticalAlign` (topo/meio/base); `box` (`auto`/`autoHeight`/`fixed`), `wrap` (`word`/`char`) e `fitText` (§9.3); aparência da caixa (§9.5) |
+| `image` | `assetId`, `fit` (preencher/caber/esticar), `keepAspect`, `radius` (§9.5) |
 | `line` | pontos inicial e final, `stroke` |
 | `ellipse` | `fill`, `stroke` (círculo = elipse com largura = altura) |
-| `polygon` | `sides` (3–12), `fill`, `stroke` — polígono regular inscrito na caixa |
+| `polygon` | `sides` (3–12), `fill`, `stroke` — polígono regular inscrito na caixa; com 4 lados, `radius` (§9.5) |
 | `table` | `columns[]` (larguras), `rows[]` (alturas mínimas), `cells` com `rowSpan`/`colSpan`, conteúdo igual ao do texto, `padding`, `fill` e bordas por célula, borda padrão da tabela |
-| `group` | `children[]` (elementos, inclusive outros grupos) |
+| `group` | `children[]` (elementos, inclusive outros grupos); `box` (`auto`/`fixed`) e aparência da caixa (§9.5) |
 
 - **Estilo de texto** (`run`/base): `fontFamily`, `fontSize`, `color`,
   `bold`, `italic`, `underline`, `strike`.
@@ -222,6 +222,13 @@ vertical, base; distribuir horizontalmente e verticalmente.
 
 - Elemento girado usa a caixa que o envolve já girado.
 - Elementos bloqueados não se movem (o botão avisa quantos foram ignorados).
+- Dentro de um grupo, o editor do grupo alinha e espaça os itens dele (§9.5).
+- **Vários itens selecionados, sem agrupar:** o painel Editor mostra os
+  mesmos controles do editor de grupo — **alinhar itens entre si**,
+  **espaçamento entre itens** (lado a lado ou empilhados, com o espaço) e
+  **distribuir** —, aplicados direto aos itens na página. Não é preciso
+  agrupar e desagrupar depois; **Agrupar** continua lá para quando se
+  quer o grupo. Itens ocultos ficam de fora do espaçamento.
 
 ## 9. Variáveis e texto dinâmico
 
@@ -337,6 +344,71 @@ do texto. Cada caixa escolhe, como no Figma:
   tamanho projetado (e avisar, se estourar a caixa).
 - Células de tabela quebram por palavra; palavra mais larga que a coluna
   quebra por letra (a linha da tabela só cresce em altura).
+
+### 9.5 Caixa: fundo, borda, cantos, margem e corte; o editor de grupo
+Textos e grupos têm uma seção **Caixa** no painel; todos os campos são
+opcionais (ausente = nenhum), então documentos antigos não mudam.
+- **Fundo** (`background`) e **borda** (`border`, como o `stroke`): desenhados
+  atrás do conteúdo, na caixa — num texto automático, a caixa do texto;
+  num grupo que envolve os itens, a caixa em volta deles (no PDF, com o
+  tamanho real dos textos). A borda fica centrada na beirada.
+- **Arredondamento** (`radius`, pt): cantos do fundo, da borda e do corte,
+  limitado à metade do lado menor. Também na **imagem** (a imagem é
+  cortada nos cantos) e no **retângulo** (polígono de 4 lados). Imagem não
+  tem fundo nem borda; elipse, linha e tabela não têm arredondamento.
+- **Margem interna** (`padding`, pt): no texto, o texto fica dentro da
+  caixa menos a margem (a caixa automática cresce a margem dos dois
+  lados); no grupo, é o espaço entre os itens e a caixa (no modo
+  automático e no Ajustar caixa) e a área em que os itens se alinham.
+- **Recortar conteúdo** (`clip`): o que passa da caixa não aparece, nem no
+  PDF. Grupos dentro de grupos somam os recortes. Fica no **Layout** do
+  grupo, embaixo de Conteúdo/Fixo, ao lado de Ajustar caixa, e **só
+  aparece onde o conteúdo pode passar da caixa sem ser erro**:
+
+  | Editor / layout | Pode vazar? | Recortar conteúdo |
+  |---|---|---|
+  | Grupo **Fixo** | sim: itens podem sair da caixa (sem aviso) — é o uso real, como uma moldura que corta uma foto | **aparece** |
+  | Grupo **Conteúdo** | não: a caixa sempre envolve os itens | não (escolher Conteúdo desliga o recorte) |
+  | Texto, qualquer layout | só quando o texto não cabe, e isso já é aviso **"corrigir"**, que impede a emissão — recortar só esconderia o erro | não |
+  | Imagem | não: Preencher já corta na caixa; Caber e Esticar ficam dentro; o arredondamento já corta os cantos | não |
+  | Tabela | não: a linha cresce com o texto e a palavra longa quebra por letra | não |
+  | Linha, elipse, polígono | não têm conteúdo | não |
+- **Ajustar caixa** (botão): a caixa envolve o conteúdo **uma vez** e
+  continua no seu modo — mudanças depois não a acompanham. Texto em caixa
+  fixa: se cada parágrafo cabe numa linha, a caixa fica do tamanho do
+  texto; senão, mantém a largura e ajusta só a altura (âncora pelo
+  alinhamento). Grupo fixo: a caixa envolve os itens mais a margem. Imagem
+  em "caber": a caixa perde as faixas vazias (mesmo centro). Não aparece
+  onde não faz sentido (caixa automática, tamanho variável).
+  - No grupo, **não é o mesmo que Conteúdo**: Conteúdo segue os itens para
+    sempre (inclusive no PDF, onde um nome mais longo alarga a caixa, o
+    fundo e a borda); Ajustar caixa encaixa agora e a caixa fica fixa —
+    igual em todos os certificados, e o que passar dela pode ser recortado.
+    É o atalho para "Conteúdo e depois Fixo". Por isso fica ao lado de
+    Recortar conteúdo: os dois só existem com a caixa fixa.
+
+**Editor de grupo** (painel com um grupo selecionado):
+- **Layout** (`box`), como o texto: **Conteúdo** (`auto`, padrão dos grupos
+  novos) — a caixa sempre envolve os itens visíveis mais a margem; mover
+  ou redimensionar um item move a caixa, e no PDF ela acompanha o tamanho
+  real dos textos. **Fixo** (`fixed`) — a caixa mantém o tamanho; dá para
+  redimensioná-la pelas alças ou pelos campos, o que só move as bordas
+  (**os itens não mudam de lugar nem de tamanho** — grupo nunca escala).
+  Redimensionar um grupo automático o torna fixo. Grupo salvo antes desta
+  opção é lido como **fixo**, que é como já funcionava.
+- **Alinhar itens**: os mesmos seis botões, com referência na caixa do
+  grupo menos a margem (num grupo automático, isso é alinhar entre si).
+- **Espaçamento entre itens**: **lado a lado** (horizontal) ou
+  **empilhados** (vertical), na ordem em que estão naquele eixo, a partir
+  do primeiro, com o **espaço** (pt; negativo sobrepõe) entre um e outro.
+  O campo mostra o espaço atual quando é igual entre todos ("—" se
+  variado). É uma ação, não uma regra: mover um item depois não reorganiza
+  os outros.
+- **Distribuir** (3 ou mais): espaços iguais, primeiro e último ficam.
+- Tudo no sistema do grupo (funciona com o grupo girado); itens ocultos
+  ficam de fora e bloqueados não se movem.
+- Os mesmos controles valem para vários itens selecionados sem grupo
+  (§8), na página.
 
 ### 9.4 Regras para publicar
 - O template precisa conter `{nome}` em pelo menos um texto (usado para
