@@ -203,6 +203,42 @@ export const makeImage = (asset: AssetView) => (c: { x: number; y: number }): El
   return { ...common(asset.originalName?.replace(/\.[^.]+$/, "") || "Imagem", c.x - width / 2, c.y - height / 2, width, height), type: "image", assetId: asset.id, fit: "contain", keepAspect: true };
 };
 
+/** Height the logos inserted together share (pt), and the gap between them. */
+const ROW_HEIGHT = 60;
+const ROW_GAP = 24;
+
+/**
+ * Several images at once (the logo library's selection): side by side in a
+ * row centered on the page, all the same height (each at most 200 pt wide),
+ * shrunk together if the row is wider than the page. One undo step; they
+ * end up selected, to be moved together.
+ */
+export function addImages(store: EditorStore, assets: { asset: AssetView; name: string }[]) {
+  if (assets.length === 0) return;
+  const page = store.page;
+  const room = LIMITS.elementsPerPage - countElements(page.elements);
+  if (room <= 0) return store.notify(`Esta página já tem ${LIMITS.elementsPerPage} elementos (o limite).`);
+  const list = assets.slice(0, room);
+  const { width: W, height: H } = pageDimensions(store.getState().doc);
+  const sizes = list.map(({ asset }) => {
+    const ratio = asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 1;
+    const w = Math.min(200, ROW_HEIGHT * ratio);
+    return { w, h: w / ratio };
+  });
+  const total = sizes.reduce((sum, s) => sum + s.w, 0) + ROW_GAP * (list.length - 1);
+  const scale = Math.min(1, (W * 0.9) / total);
+  let x = (W - total * scale) / 2;
+  const elements: Element[] = list.map(({ asset, name }, i) => {
+    const w = sizes[i].w * scale;
+    const h = sizes[i].h * scale;
+    const el: Element = { ...common(name || "Imagem", x, H / 2 - h / 2, w, h), type: "image", assetId: asset.id, fit: "contain", keepAspect: true };
+    x += w + ROW_GAP * scale;
+    return el;
+  });
+  store.commitPage((p) => ({ ...p, elements: [...p.elements, ...elements] }), { selection: elements.map((el) => el.id) });
+  if (list.length < assets.length) store.notify(`${assets.length - list.length} logo(s) não entraram: a página chegou a ${LIMITS.elementsPerPage} elementos.`);
+}
+
 // ---------------------------------------------------------------------
 
 export function deleteSelection(store: EditorStore) {

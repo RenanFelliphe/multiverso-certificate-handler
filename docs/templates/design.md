@@ -531,6 +531,12 @@ certificates.template_version_id → versão exata usada no lote
     não impede os outros.
   - No editor, o menu **Inserir** tem **Imagem…** (o diálogo de imagens) e
     **Logo…** (o mesmo modal; clicar na prévia de um logo insere).
+  - **Selecionar** (na barra do grupo, só no editor): os cliques passam a
+    marcar logos, de quantos grupos quiser; a seleção continua ao voltar e
+    abrir outro grupo. A barra embaixo mostra os escolhidos (clicar tira da
+    seleção) e **Inserir N logos** os põe lado a lado no centro da página,
+    na mesma altura (encolhem juntos se não couberem), selecionados, num
+    único passo de desfazer.
   - **Miniaturas:** a biblioteca nunca baixa os arquivos originais para
     listar. Cada imagem tem uma cópia WEBP com o lado maior em 320 px
     (`thumbs/{sha256}.webp`, `GET /api/template-assets/:id/thumbnail`, cache

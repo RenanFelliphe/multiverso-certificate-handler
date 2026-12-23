@@ -19,6 +19,7 @@ import { fitTextBoxes } from "@certificados/template-engine";
 import { getTemplate, type TemplateDetail } from "@/lib/templates";
 import {
   addElement,
+  addImages,
   copyPayload,
   deleteSelection,
   duplicateSelection,
@@ -274,6 +275,12 @@ function EditorView({ store }: { store: EditorStore }) {
             // the library only loaded its thumbnail: the page needs the file
             resources.remember(asset);
             addElement(store, makeImage(asset));
+            setDialog(null);
+          }}
+          onPickMany={(logos) => {
+            // the page draws them from the cache: make sure each one is loading
+            logos.forEach((logo) => resources.remember(logo.asset));
+            addImages(store, logos.map((logo) => ({ asset: logo.asset, name: logo.name })));
             setDialog(null);
           }}
         />

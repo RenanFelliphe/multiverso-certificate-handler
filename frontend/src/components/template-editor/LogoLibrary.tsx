@@ -7,7 +7,11 @@
 // library can still be edited there).
 //
 // The groups are squares in a grid; opening one shows its logos as cards
-// (preview, name, size, ⋯ menu). In the editor, clicking a preview inserts it.
+// (preview, name, size, ⋯ menu). In the editor, clicking a preview inserts it;
+// "Selecionar" (in a group's toolbar) turns clicks into picks instead, across
+// groups, and the bar at the bottom inserts all the picked logos at once.
+// The picks keep the logo itself (with its image), not a reference to the
+// group on screen, so leaving a group doesn't lose them.
 //
 // A logo points to an uploaded image: templates use the image itself, so
 // renaming, swapping or removing a logo doesn't change any template.
@@ -77,6 +81,7 @@ const ICONS = {
   minus: "M5 12h14",
   close: "M6 6l12 12M18 6 6 18",
   fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  check: "M5 12l5 5 9-10",
 } as const;
 
 function Icon({ name, className = "h-4 w-4" }: { name: keyof typeof ICONS; className?: string }) {
@@ -89,7 +94,17 @@ function Icon({ name, className = "h-4 w-4" }: { name: keyof typeof ICONS; class
 
 const toolButton = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50";
 
-export function LogoLibrary({ onClose, onPick }: { onClose: () => void; /** When given, clicking a logo inserts it. */ onPick?: (asset: AssetView) => void }) {
+export function LogoLibrary({
+  onClose,
+  onPick,
+  onPickMany,
+}: {
+  onClose: () => void;
+  /** When given, clicking a logo inserts it. */
+  onPick?: (asset: AssetView) => void;
+  /** When given, several logos can be picked ("Selecionar") and inserted together. */
+  onPickMany?: (logos: LogoView[]) => void;
+}) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
   useResourcesVersion();
@@ -104,6 +119,18 @@ export function LogoLibrary({ onClose, onPick }: { onClose: () => void; /** When
   const [highlight, setHighlight] = useState<string | null>(null);
   /** Files sent so far when adding several logos at once. */
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Picking several logos: the mode, and the logos picked so far (any group), in the order picked. */
+  const [selecting, setSelecting] = useState(false);
+  const [pickedRaw, setPicked] = useState<LogoView[]>([]);
+  // a picked logo renamed or with its image swapped: the pick follows it (a removed one stays picked: its image still exists)
+  const current = new Map((groups ?? []).flatMap((g) => g.logos).map((l) => [l.id, l]));
+  const picked = pickedRaw.map((l) => current.get(l.id) ?? l);
+  const pickedIds = new Set(picked.map((l) => l.id));
+  const togglePick = (logo: LogoView) => setPicked((list) => (list.some((l) => l.id === logo.id) ? list.filter((l) => l.id !== logo.id) : [...list, logo]));
+  const toggleSelecting = () => {
+    if (selecting) setPicked([]);
+    setSelecting(!selecting);
+  };
   const gridRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const fileAction = useRef<FileAction | null>(null);
@@ -286,6 +313,7 @@ export function LogoLibrary({ onClose, onPick }: { onClose: () => void; /** When
             onDropFiles={(files) => void addFiles(open.id, files)}
             onReorder={(ids) => void reorder(open.id, ids)}
             onReplace={(logo) => chooseFile({ kind: "replace", logo })}
+            selection={onPickMany ? { active: selecting, picked: pickedIds, onToggleMode: toggleSelecting, onToggle: togglePick } : undefined}
           />
         ) : groups.length === 0 ? (
           <Empty icon="folder" title="Nenhum logo guardado ainda">
@@ -298,12 +326,92 @@ export function LogoLibrary({ onClose, onPick }: { onClose: () => void; /** When
         ) : (
           <div ref={gridRef} className="-m-1 grid max-h-[62vh] grid-cols-2 gap-3 overflow-y-auto p-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {shown.map((g) => (
-              <GroupTile key={g.id} group={g} highlighted={g.id === highlight} onOpen={() => setOpenId(g.id)} />
+              <GroupTile key={g.id} group={g} highlighted={g.id === highlight} picked={selecting ? g.logos.filter((l) => pickedIds.has(l.id)).length : 0} onOpen={() => setOpenId(g.id)} />
             ))}
           </div>
         )}
+        {selecting && onPickMany && (
+          <SelectionBar
+            picked={picked}
+            groups={groups ?? []}
+            onUnpick={togglePick}
+            onClear={() => setPicked([])}
+            onCancel={toggleSelecting}
+            onInsert={() => onPickMany(picked)}
+          />
+        )}
       </div>
     </Modal>
+  );
+}
+
+/** While picking: the logos picked so far (from any group), and the button that inserts them all. */
+function SelectionBar({
+  picked,
+  groups,
+  onUnpick,
+  onClear,
+  onCancel,
+  onInsert,
+}: {
+  picked: LogoView[];
+  groups: LogoGroupView[];
+  onUnpick: (logo: LogoView) => void;
+  onClear: () => void;
+  onCancel: () => void;
+  onInsert: () => void;
+}) {
+  // reads the mutable resource cache: React Compiler must not memoize it
+  "use no memo";
+  const fromGroups = new Set(picked.map((l) => l.groupId)).size;
+  const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-brand-900">
+          {picked.length === 0 ? "Clique nos logos para selecionar" : `${plural(picked.length)} selecionado${picked.length === 1 ? "" : "s"}`}
+          {fromGroups > 1 && <span className="font-normal text-brand-700"> · de {fromGroups} grupos</span>}
+        </p>
+        {picked.length > 0 ? (
+          <ul className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5">
+            {picked.map((logo) => {
+              const label = [logo.name, groupName(logo.groupId)].filter(Boolean).join(" · ");
+              return (
+                <li key={logo.id} className="shrink-0">
+                  <button
+                    type="button"
+                    title={`${label} — clique para tirar da seleção`}
+                    aria-label={`Tirar ${logo.name} da seleção`}
+                    onClick={() => onUnpick(logo)}
+                    className={`group/chip relative flex h-10 w-14 items-center justify-center overflow-hidden rounded-lg border border-brand-200 ${checker}`}
+                  >
+                    <Thumbnail assetId={logo.asset.id} alt="" className="max-h-full max-w-full object-contain p-1" />
+                    <span className="absolute inset-0 flex items-center justify-center bg-ink-900/50 text-white opacity-0 transition-opacity group-hover/chip:opacity-100">
+                      <Icon name="close" className="h-4 w-4" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-xs text-brand-700">Dá para escolher em vários grupos: a seleção continua ao voltar e abrir outro.</p>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {picked.length > 0 && (
+          <button type="button" className={`${toolButton} text-brand-800 hover:bg-white`} onClick={onClear}>
+            Limpar
+          </button>
+        )}
+        <button type="button" className={`${toolButton} text-ink-600 hover:bg-white`} onClick={onCancel}>
+          Cancelar
+        </button>
+        <button type="button" disabled={picked.length === 0} className={`${toolButton} bg-brand-600 text-white shadow-sm hover:bg-brand-700 disabled:bg-ink-200 disabled:text-ink-400 disabled:shadow-none`} onClick={onInsert}>
+          <Icon name="plus" className="h-3.5 w-3.5" /> Inserir {picked.length > 1 ? plural(picked.length) : picked.length === 1 ? "logo" : ""}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -366,7 +474,7 @@ function Empty({ icon, title, children }: { icon: keyof typeof ICONS; title: str
 }
 
 /** A square in the grid of groups: up to four of its logos and its name. */
-function GroupTile({ group, highlighted, onOpen }: { group: LogoGroupView; highlighted: boolean; onOpen: () => void }) {
+function GroupTile({ group, highlighted, picked, onOpen }: { group: LogoGroupView; highlighted: boolean; /** Logos of this group picked so far. */ picked: number; onOpen: () => void }) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
   const preview = group.logos.slice(0, 4);
@@ -376,7 +484,7 @@ function GroupTile({ group, highlighted, onOpen }: { group: LogoGroupView; highl
       data-group={group.id}
       onClick={onOpen}
       title={`Abrir ${group.name}`}
-      className={`group flex aspect-square flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand-500 ${
+      className={`group relative flex aspect-square flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand-500 ${
         highlighted ? "border-brand-500 ring-4 ring-brand-100" : "border-ink-200"
       }`}
     >
@@ -397,7 +505,10 @@ function GroupTile({ group, highlighted, onOpen }: { group: LogoGroupView; highl
       <span className="flex items-center gap-2 border-t border-ink-100 px-3 py-2.5">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-bold text-ink-900">{group.name}</span>
-          <span className="block text-xs text-ink-400">{plural(group.logos.length)}</span>
+          <span className="block text-xs text-ink-400">
+            {plural(group.logos.length)}
+            {picked > 0 && <span className="font-semibold text-brand-700"> · {picked} selecionado{picked === 1 ? "" : "s"}</span>}
+          </span>
         </span>
         <Icon name="chevron" className="h-4 w-4 text-ink-300 transition-colors group-hover:text-brand-500" />
       </span>
@@ -418,6 +529,7 @@ function GroupDetail({
   onDropFiles,
   onReorder,
   onReplace,
+  selection,
 }: {
   group: LogoGroupView;
   groups: LogoGroupView[];
@@ -431,14 +543,18 @@ function GroupDetail({
   /** The group's logo ids in the new order. */
   onReorder: (logoIds: string[]) => void;
   onReplace: (logo: LogoView) => void;
+  /** Picking several logos (in the editor): the mode, the picks and how to change them. */
+  selection?: { active: boolean; picked: Set<string>; onToggleMode: () => void; onToggle: (logo: LogoView) => void };
 }) {
   const [confirming, setConfirming] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const selecting = Boolean(selection?.active);
   /** The card being dragged to reorder, and the order shown meanwhile. */
   const [dragId, setDragId] = useState<string | null>(null);
   const [order, setOrder] = useState<string[] | null>(null);
   const logos = order ? order.map((id) => group.logos.find((l) => l.id === id)).filter((l): l is LogoView => !!l) : group.logos;
-  const sortable = group.logos.length > 1;
+  // no reordering while picking: a click there means "pick"
+  const sortable = group.logos.length > 1 && !selecting;
   const adding = busy === `add:${group.id}`;
   const sending = adding && progress && progress.total > 1 ? `Enviando ${progress.done + 1} de ${progress.total}…` : null;
 
@@ -471,6 +587,17 @@ function GroupDetail({
               <button type="button" className={`${toolButton} text-ink-600 hover:bg-white hover:text-red-700`} onClick={() => setConfirming(true)}>
                 <Icon name="trash" className="h-3.5 w-3.5" /> Remover grupo
               </button>
+              {selection && group.logos.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={selecting}
+                  title={selecting ? "Sair da seleção (desmarca todos)" : "Escolher vários logos, deste e de outros grupos, para inserir de uma vez"}
+                  className={`${toolButton} ${selecting ? "bg-brand-100 text-brand-800 ring-1 ring-brand-300 hover:bg-brand-200" : "text-ink-600 hover:bg-white hover:text-brand-700"}`}
+                  onClick={selection.onToggleMode}
+                >
+                  <Icon name="check" className="h-3.5 w-3.5" /> {selecting ? "Selecionando" : "Selecionar"}
+                </button>
+              )}
               <button type="button" disabled={adding} className={`${toolButton} bg-brand-600 text-white shadow-sm hover:bg-brand-700`} onClick={onAdd}>
                 {adding ? <Spinner /> : <Icon name="plus" className="h-3.5 w-3.5" />} {sending ?? "Adicionar logos"}
               </button>
@@ -524,7 +651,15 @@ function GroupDetail({
               dragId === logo.id ? "rounded-2xl opacity-40 outline-2 outline-dashed outline-brand-400" : ""
             }`}
           >
-            <LogoCard logo={logo} groups={groups} busy={busy === `logo:${logo.id}`} onPick={onPick} run={run} onReplace={() => onReplace(logo)} />
+            <LogoCard
+              logo={logo}
+              groups={groups}
+              busy={busy === `logo:${logo.id}`}
+              onPick={onPick}
+              run={run}
+              onReplace={() => onReplace(logo)}
+              pick={selecting && selection ? { picked: selection.picked.has(logo.id), onToggle: () => selection.onToggle(logo) } : undefined}
+            />
           </div>
         ))}
         <button
@@ -565,6 +700,7 @@ function LogoCard({
   onPick,
   run,
   onReplace,
+  pick,
 }: {
   logo: LogoView;
   groups: LogoGroupView[];
@@ -572,6 +708,8 @@ function LogoCard({
   onPick?: (asset: AssetView) => void;
   run: Run;
   onReplace: () => void;
+  /** Picking several: a click picks or unpicks instead of inserting. */
+  pick?: { picked: boolean; onToggle: () => void };
 }) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
@@ -607,10 +745,24 @@ function LogoCard({
   const preview = (
     <span className={`relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden ${checker}`}>
       <Thumbnail assetId={logo.asset.id} alt={logo.name} className="max-h-full max-w-full object-contain p-3" />
-      {onPick && (
-        <span className="absolute inset-0 flex items-center justify-center bg-brand-900/0 opacity-0 transition group-hover/preview:bg-brand-900/40 group-hover/preview:opacity-100">
-          <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 shadow">Inserir</span>
-        </span>
+      {pick ? (
+        <>
+          <span
+            aria-hidden
+            className={`absolute top-2 left-2 flex h-5 w-5 items-center justify-center rounded-full border-2 shadow-sm transition-colors ${
+              pick.picked ? "border-brand-600 bg-brand-600 text-white" : "border-ink-300 bg-white/90 text-transparent group-hover/preview:border-brand-400"
+            }`}
+          >
+            <Icon name="check" className="h-3 w-3" />
+          </span>
+          {pick.picked && <span aria-hidden className="pointer-events-none absolute inset-0 bg-brand-500/10" />}
+        </>
+      ) : (
+        onPick && (
+          <span className="absolute inset-0 flex items-center justify-center bg-brand-900/0 opacity-0 transition group-hover/preview:bg-brand-900/40 group-hover/preview:opacity-100">
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 shadow">Inserir</span>
+          </span>
+        )
       )}
       {busy && (
         <span className="absolute inset-0 flex items-center justify-center bg-white/70">
@@ -621,8 +773,19 @@ function LogoCard({
   );
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-sm transition hover:shadow-md">
-      {onPick ? (
+    <div className={`flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md ${pick?.picked ? "border-brand-500 ring-2 ring-brand-200" : "border-ink-200"}`}>
+      {pick ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={pick.picked}
+          aria-label={`Selecionar ${logo.name}`}
+          onClick={pick.onToggle}
+          className="group/preview block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500"
+        >
+          {preview}
+        </button>
+      ) : onPick ? (
         <button type="button" title="Inserir no template" onClick={() => onPick(logo.asset)} className="group/preview block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500">
           {preview}
         </button>
