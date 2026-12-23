@@ -495,8 +495,9 @@ audit log.
   para reordenar; botões trazer para frente/enviar para trás.
 - **Centro:** a página; barra de ferramentas para adicionar elementos,
   alinhar/distribuir e zoom.
-- **Direita:** propriedades do que está selecionado (muda conforme o tipo);
-  sem seleção, propriedades da página (tamanho, fundo).
+- **Direita (Editor):** propriedades do que está selecionado (muda conforme
+  o tipo); sem seleção, uma dica (tamanho do papel em **Arquivo**, fundo
+  da página em **Inserir**).
 - **Formatação de texto:** pela barra sobre o texto ou pelo painel da
   direita — os dois ficam sempre de acordo. A barra aparece **ao
   selecionar** o texto (um clique) e então vale para o texto todo; com o
@@ -508,6 +509,13 @@ audit log.
   todo. Variáveis entram pela barra sobre o texto (no cursor durante a
   edição, ou no fim do texto). Na célula de tabela em edição, o mesmo vale para o
   trecho selecionado da célula.
+- **Painéis redimensionáveis:** Editor (propriedades, à direita) e a
+  coluna da esquerda na largura; Camadas/Variáveis pela linha entre elas;
+  Páginas na altura (as miniaturas acompanham). Cada um tem tamanho mínimo
+  e máximo; arrastado bem além do mínimo, o painel **se oculta** (a
+  coluna da esquerda oculta Camadas e Variáveis juntas). Volta em
+  **Exibir › Painéis**, que também mostra/oculta cada um. Tamanhos e
+  painéis ocultos ficam guardados no navegador.
 - **Seletor de cor:** área de cor + matiz + opacidade, campo HEX, cores
   recentes, "cores deste template" e conta-gotas (copia a cor de qualquer
   ponto da tela, como um elemento já existente; API `EyeDropper` do

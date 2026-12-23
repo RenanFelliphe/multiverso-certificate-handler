@@ -1,13 +1,45 @@
 "use client";
 
-// Resizable areas of the editor (the side columns, and the split between
-// layers and variables): a thin handle on the inner edge, dragged between
-// a minimum and a maximum size. The width is kept
-// per column in localStorage (the editor only mounts in the browser, after
-// the template loads, so reading it at start doesn't break hydration).
-// Double-click on the handle restores the default width.
+// Resizable areas of the editor (the side columns, the split between
+// layers and variables, the pages strip): a thin handle on the inner edge,
+// dragged between a minimum and a maximum size. The size is kept per area
+// in localStorage (the editor only mounts in the browser, after the
+// template loads, so reading it at start doesn't break hydration).
+// Double-click on the handle restores the default size.
+//
+// Dragged well past its minimum (COLLAPSE_SLACK), an area hides; it comes
+// back from the Exibir menu, at the size it had before.
 
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { EditorStore, PanelKey, Panels } from "./store";
+
+/** How far past the minimum (px) an area must be dragged to hide. */
+export const COLLAPSE_SLACK = 48;
+
+const PANELS_KEY = "editor.panels";
+
+/** The panels as left last time (all shown by default). */
+export function readPanels(): Panels {
+  const all: Panels = { properties: true, layers: true, variables: true, pages: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "{}") as Partial<Panels>;
+    for (const key of Object.keys(all) as PanelKey[]) if (typeof saved[key] === "boolean") all[key] = saved[key];
+  } catch {
+    // nothing saved, or unreadable: all shown
+  }
+  return all;
+}
+
+/** Shows or hides panels, and remembers it. */
+export function setPanels(store: EditorStore, patch: Partial<Panels>) {
+  const panels = { ...store.getState().panels, ...patch };
+  store.set({ panels });
+  try {
+    localStorage.setItem(PANELS_KEY, JSON.stringify(panels));
+  } catch {
+    // not remembered
+  }
+}
 
 export interface ColumnSize {
   key: string;
@@ -46,7 +78,8 @@ export function useColumnWidth(size: ColumnSize) {
 }
 
 /**
- * The drag handle. `side` is the edge of the area it sits on: "right" for
+ * The drag handle. `onResize` gets the size asked for, not clamped: below
+ * the minimum the caller decides whether the area hides. `side` is the edge of the area it sits on: "right" for
  * the left column (dragging right widens it), "left" for the right column,
  * "top" for a section under another one (dragging up makes it taller).
  */
@@ -71,8 +104,6 @@ export function ResizeHandle({
     const vertical = side === "top";
     const start = vertical ? e.clientY : e.clientX;
     const startWidth = width;
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
     setDragging(true);
     const move = (ev: PointerEvent) => {
       const delta = (vertical ? ev.clientY : ev.clientX) - start;
@@ -80,15 +111,16 @@ export function ResizeHandle({
     };
     const up = () => {
       setDragging(false);
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", up);
-      target.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       document.body.style.removeProperty("cursor");
       document.body.style.removeProperty("user-select");
     };
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", up);
-    target.addEventListener("pointercancel", up);
+    // on the window, not the handle: the handle goes away if its area hides mid-drag
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     document.body.style.cursor = vertical ? "row-resize" : "col-resize";
     document.body.style.userSelect = "none";
   };

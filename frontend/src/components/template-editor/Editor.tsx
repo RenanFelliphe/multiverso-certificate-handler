@@ -7,6 +7,10 @@
 //   camadas · variáveis  |  página                 |  propriedades
 //                        |  páginas (faixa embaixo) |
 //
+// The four panels (properties, layers, variables, pages) are resized by
+// dragging their inner edge; dragged well past the minimum they hide, and
+// come back from the Exibir menu (resizable.tsx).
+//
 // Shortcuts (§15) work while the focus isn't in a field or in a text
 // being edited.
 
@@ -29,10 +33,10 @@ import {
 import { Canvas } from "./Canvas";
 import { AssetPicker, ConflictDialog, DuplicateDialog, PreviewDialog, PublishDialog, TableDialog, VersionsDialog } from "./dialogs";
 import { LogoLibrary } from "./LogoLibrary";
-import { LayersPanel, PagesPanel, VariablesPanel } from "./panels";
+import { LayersPanel, PAGES_CHROME, PagesPanel, VariablesPanel } from "./panels";
 import { EditorHeader, type Dialog } from "./EditorHeader";
 import { PropertiesPanel } from "./Properties";
-import { ResizeHandle, useColumnWidth, type ColumnSize } from "./resizable";
+import { COLLAPSE_SLACK, ResizeHandle, readPanels, setPanels, useColumnWidth, type ColumnSize } from "./resizable";
 import { resources } from "./resources";
 import { EditorStore, useEditor } from "./store";
 import { displayValues, useLayout, useResourcesVersion } from "./useLayout";
@@ -40,8 +44,11 @@ import { displayValues, useLayout, useResourcesVersion } from "./useLayout";
 /** Side columns: default, minimum and maximum widths (px). */
 const LEFT_COLUMN: ColumnSize = { key: "editor.leftWidth", initial: 256, min: 200, max: 420 };
 const RIGHT_COLUMN: ColumnSize = { key: "editor.rightWidth", initial: 288, min: 248, max: 480 };
-/** Height of the variables section, under the layers (px); the layers keep at least 120 px. */
+/** Height of the variables section, under the layers (px); the layers keep at least LAYERS_MIN. */
 const VARIABLES_SECTION: ColumnSize = { key: "editor.variablesHeight", initial: 320, min: 120, max: 1200 };
+const LAYERS_MIN = 120;
+/** Height of the pages strip under the page (px): thumbnails from 48 to 192 px. */
+const PAGES_STRIP: ColumnSize = { key: "editor.pagesHeight", initial: 104, min: PAGES_CHROME + 48, max: PAGES_CHROME + 192 };
 
 
 export function TemplateEditor({ template }: { template: TemplateDetail }) {
@@ -77,15 +84,28 @@ function EditorView({ store }: { store: EditorStore }) {
   const [leftWidth, setLeftWidth] = useColumnWidth(LEFT_COLUMN);
   const [rightWidth, setRightWidth] = useColumnWidth(RIGHT_COLUMN);
   const [variablesHeight, setVariablesHeight] = useColumnWidth(VARIABLES_SECTION);
+  const [pagesHeight, setPagesHeight] = useColumnWidth(PAGES_STRIP);
+  const panels = useEditor(store, (s) => s.panels);
   const leftColumn = useRef<HTMLElement>(null);
-  // the layers keep at least 120 px of the column
-  const resizeVariables = (h: number) => setVariablesHeight(Math.min(h, (leftColumn.current?.clientHeight ?? Infinity) - 120));
+  const leftShown = panels.layers || panels.variables;
+  // dragged well past the minimum, an area hides (back from the Exibir menu)
+  const tooSmall = (size: ColumnSize, asked: number) => asked < size.min - COLLAPSE_SLACK;
+  const resizeLeft = (w: number) => (tooSmall(LEFT_COLUMN, w) ? setPanels(store, { layers: false, variables: false }) : setLeftWidth(w));
+  const resizeRight = (w: number) => (tooSmall(RIGHT_COLUMN, w) ? setPanels(store, { properties: false }) : setRightWidth(w));
+  const resizePages = (h: number) => (tooSmall(PAGES_STRIP, h) ? setPanels(store, { pages: false }) : setPagesHeight(h));
+  // the line between layers and variables: up shrinks the layers, down the variables
+  const resizeVariables = (h: number) => {
+    const column = leftColumn.current?.clientHeight ?? Infinity;
+    if (tooSmall(VARIABLES_SECTION, h)) return setPanels(store, { variables: false });
+    if (column - h < LAYERS_MIN - COLLAPSE_SLACK) return setPanels(store, { layers: false });
+    setVariablesHeight(Math.min(h, column - LAYERS_MIN));
+  };
   const [duplicateFrom, setDuplicateFrom] = useState<string | null>(null);
   const layout = useLayout(doc);
 
   // fit the page once the canvas exists
   useEffect(() => {
-    store.set({ zoom: 0 });
+    store.set({ zoom: 0, panels: readPanels() });
   }, [store]);
 
   // warn before leaving with unsaved changes
@@ -175,17 +195,26 @@ function EditorView({ store }: { store: EditorStore }) {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <aside ref={leftColumn} className="relative flex shrink-0 flex-col border-r border-ink-200 bg-white" style={{ width: leftWidth }}>
-          <ResizeHandle side="right" width={leftWidth} size={LEFT_COLUMN} onResize={setLeftWidth} label="Largura da coluna de camadas e variáveis" />
-          {/* layers above, variables below: the line between them is dragged */}
-          <div className="flex min-h-[120px] flex-1 flex-col">
-            <LayersPanel store={store} />
-          </div>
-          <div className="relative flex shrink-0 flex-col border-t border-ink-200" style={{ height: variablesHeight, maxHeight: "calc(100% - 120px)" }}>
-            <ResizeHandle side="top" width={variablesHeight} size={VARIABLES_SECTION} onResize={resizeVariables} label="Altura das seções Camadas e Variáveis" />
-            <VariablesPanel store={store} />
-          </div>
-        </aside>
+        {leftShown && (
+          <aside ref={leftColumn} className="relative flex shrink-0 flex-col border-r border-ink-200 bg-white" style={{ width: leftWidth }}>
+            <ResizeHandle side="right" width={leftWidth} size={LEFT_COLUMN} onResize={resizeLeft} label="Largura da coluna de camadas e variáveis" />
+            {/* layers above, variables below: the line between them is dragged; alone, either fills the column */}
+            {panels.layers && (
+              <div className="flex flex-1 flex-col" style={{ minHeight: LAYERS_MIN }}>
+                <LayersPanel store={store} />
+              </div>
+            )}
+            {panels.variables && (
+              <div
+                className={`relative flex flex-col ${panels.layers ? "shrink-0 border-t border-ink-200" : "min-h-0 flex-1"}`}
+                style={panels.layers ? { height: variablesHeight, maxHeight: `calc(100% - ${LAYERS_MIN}px)` } : undefined}
+              >
+                {panels.layers && <ResizeHandle side="top" width={variablesHeight} size={VARIABLES_SECTION} onResize={resizeVariables} label="Altura das seções Camadas e Variáveis" />}
+                <VariablesPanel store={store} />
+              </div>
+            )}
+          </aside>
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative flex min-h-0 flex-1 flex-col">
             <Canvas store={store} layout={layout} />
@@ -196,15 +225,22 @@ function EditorView({ store }: { store: EditorStore }) {
             )}
           </div>
           {/* pages, fixed under the page (like Canva's) */}
-          <PagesPanel store={store} layout={layout} />
+          {panels.pages && (
+            <div className="relative shrink-0 border-t border-ink-200" style={{ height: pagesHeight }}>
+              <ResizeHandle side="top" width={pagesHeight} size={PAGES_STRIP} onResize={resizePages} label="Altura da faixa de páginas" />
+              <PagesPanel store={store} layout={layout} height={pagesHeight} />
+            </div>
+          )}
         </div>
-        {/* data-popover-side: its color and paragraph panels open beside the column, over the page (Popover.tsx) */}
-        <aside data-popover-side="left" className="relative shrink-0 border-l border-ink-200 bg-white" style={{ width: rightWidth }}>
-          <ResizeHandle side="left" width={rightWidth} size={RIGHT_COLUMN} onResize={setRightWidth} label="Largura da coluna de propriedades" />
-          <div className="h-full overflow-y-auto">
-            <PropertiesPanel store={store} />
-          </div>
-        </aside>
+        {panels.properties && (
+          // data-popover-side: its color and paragraph panels open beside the column, over the page (Popover.tsx)
+          <aside data-popover-side="left" className="relative shrink-0 border-l border-ink-200 bg-white" style={{ width: rightWidth }}>
+            <ResizeHandle side="left" width={rightWidth} size={RIGHT_COLUMN} onResize={resizeRight} label="Largura da coluna de propriedades" />
+            <div className="h-full overflow-y-auto">
+              <PropertiesPanel store={store} />
+            </div>
+          </aside>
+        )}
       </div>
 
       {dialog === "background" && (

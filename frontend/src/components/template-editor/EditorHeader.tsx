@@ -2,7 +2,7 @@
 
 // The editor's single top bar, after Office's (docs/templates/design.md §15):
 //
-//   logo  Nome · status | Arquivo Editar Inserir | ↶ ↷ |   salvo ✓  avisos  − 85% + ⤢  Prévia  [Publicar]
+//   logo  Nome · status | Arquivo Editar Inserir Exibir | ↶ ↷ |   salvo ✓  avisos  − 85% + ⤢  Prévia  [Publicar]
 //
 // The menus open on click; while one is open, hovering another switches to
 // it (as in Office). Arrow keys move between items and menus, Escape or a
@@ -29,12 +29,13 @@ import {
 } from "./actions";
 import { ICONS, icon } from "./panels";
 import { resources } from "./resources";
+import { setPanels } from "./resizable";
 import { useEditor, type EditorStore } from "./store";
 
 export type Dialog = "background" | "image" | "logo" | "table" | "publish" | "versions" | "duplicate" | "preview" | null;
 
 type MenuItem =
-  | { kind?: "item"; label: string; shortcut?: string; disabled?: boolean; icon?: string; checked?: boolean; onSelect: () => void }
+  | { kind?: "item"; label: string; shortcut?: string; disabled?: boolean; icon?: string; checked?: boolean; /** On/off toggle (not one of several options). */ toggle?: boolean; onSelect: () => void }
   | { kind: "label"; label: string }
   | { kind: "separator" }
   | { kind: "custom"; render: (close: () => void) => ReactNode };
@@ -61,6 +62,7 @@ export function EditorHeader({
   const canRedo = useEditor(store, (s) => s.canRedo);
   const selection = useEditor(store, (s) => s.selection);
   const pageSize = useEditor(store, (s) => s.doc.pageSize);
+  const panels = useEditor(store, (s) => s.panels);
   const background = useEditor(store, (s) => (s.doc.pages[s.pageIndex] ?? s.doc.pages[0]).background);
   const backgroundName = background ? resources.asset(background.assetId)?.view?.originalName : null;
   const [renaming, setRenaming] = useState(false);
@@ -170,6 +172,16 @@ export function EditorHeader({
               { label: "Remover fundo", icon: ICONS.trash, onSelect: () => setPageBackground(store, null) },
             ] satisfies MenuItem[])
           : []),
+      ],
+    },
+    {
+      label: "Exibir",
+      items: [
+        { kind: "label", label: "Painéis" },
+        { label: "Editor", shortcut: "à direita", checked: panels.properties, toggle: true, onSelect: () => setPanels(store, { properties: !panels.properties }) },
+        { label: "Camadas", shortcut: "à esquerda", checked: panels.layers, toggle: true, onSelect: () => setPanels(store, { layers: !panels.layers }) },
+        { label: "Variáveis", shortcut: "à esquerda", checked: panels.variables, toggle: true, onSelect: () => setPanels(store, { variables: !panels.variables }) },
+        { label: "Páginas", shortcut: "embaixo", checked: panels.pages, toggle: true, onSelect: () => setPanels(store, { pages: !panels.pages }) },
       ],
     },
   ];
@@ -361,7 +373,7 @@ function MenuBar({ menus }: { menus: { label: string; items: MenuItem[] }[] }) {
 
   /** Moves the focus between the enabled items of the open menu. */
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>, index: number) => {
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled])'));
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])'));
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -409,7 +421,7 @@ function Menu({ items, onClose, onKeyDown }: { items: MenuItem[]; onClose: () =>
   const ref = useRef<HTMLDivElement>(null);
   // the first enabled item takes the focus, so the arrows work right away
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled])')?.focus({ preventScroll: true });
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])')?.focus({ preventScroll: true });
   }, []);
   const hasIcons = useMemo(() => items.some((it) => (it.kind ?? "item") === "item" && (("icon" in it && it.icon) || ("checked" in it && it.checked !== undefined))), [items]);
   return (
@@ -428,7 +440,7 @@ function Menu({ items, onClose, onKeyDown }: { items: MenuItem[]; onClose: () =>
           <button
             key={i}
             type="button"
-            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+            role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
             aria-checked={item.checked}
             disabled={item.disabled}
             onClick={() => {

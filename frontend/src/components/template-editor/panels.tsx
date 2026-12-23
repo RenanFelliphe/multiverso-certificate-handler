@@ -92,7 +92,10 @@ export function elementLabel(el: Element): string {
 // Pages
 // ---------------------------------------------------------------------
 
-export function PagesPanel({ store, layout }: { store: EditorStore; layout: DocumentLayout }) {
+/** The strip's height (px) minus its thumbnails': padding, borders and the page names. */
+export const PAGES_CHROME = 48;
+
+export function PagesPanel({ store, layout, height }: { store: EditorStore; layout: DocumentLayout; height: number }) {
   const doc = useEditor(store, (s) => s.doc);
   const current = useEditor(store, (s) => s.pageIndex);
   const [renaming, setRenaming] = useState<number | null>(null);
@@ -129,12 +132,13 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
   };
 
   const { width: W, height: H } = pageDimensions(doc);
-  // thumbnails share one height, so landscape and portrait both fit the strip
-  const thumbWidth = Math.round((THUMB_HEIGHT * W) / H);
+  // thumbnails share one height (the strip's, which can be resized), so landscape and portrait both fit
+  const thumbHeight = Math.max(24, height - PAGES_CHROME);
+  const thumbWidth = Math.round((thumbHeight * W) / H);
   const full = doc.pages.length >= LIMITS.pages;
 
   return (
-    <div className="flex shrink-0 items-stretch gap-2 border-t border-ink-200 bg-white px-2 py-2">
+    <div className="flex h-full items-stretch gap-2 overflow-hidden bg-white px-2 py-2">
       <div className="flex shrink-0 flex-col justify-between border-r border-ink-100 pr-2">
         <p className="px-1 text-[11px] font-semibold tracking-wider text-ink-400 uppercase">Páginas</p>
         <div className="grid grid-cols-2 gap-0.5">
@@ -152,7 +156,7 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
           </IconButton>
         </div>
       </div>
-      <ol className="flex min-w-0 flex-1 items-start gap-2 overflow-x-auto pb-0.5">
+      <ol className="flex min-w-0 flex-1 items-start gap-2 overflow-x-auto overflow-y-hidden pb-0.5">
         {doc.pages.map((page, i) => (
           <li
             key={page.id}
@@ -174,7 +178,7 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
               {layout.pages[i] ? (
                 <PageThumbnail layout={layout.pages[i]} width={thumbWidth} />
               ) : (
-                <span className="block rounded border border-ink-200 bg-white" style={{ width: thumbWidth, height: THUMB_HEIGHT }} />
+                <span className="block rounded border border-ink-200 bg-white" style={{ width: thumbWidth, height: thumbHeight }} />
               )}
             </button>
             {renaming === i ? (
@@ -213,7 +217,7 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
             title={full ? `Até ${LIMITS.pages} páginas por template` : "Nova página"}
             aria-label="Nova página"
             className="m-0.5 flex items-center justify-center rounded-lg border-2 border-dashed border-ink-200 text-ink-400 transition-colors hover:border-brand-400 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ width: thumbWidth, height: THUMB_HEIGHT + 2 }}
+            style={{ width: thumbWidth, height: thumbHeight + 2 }}
           >
             {icon(ICONS.plus, "h-5 w-5")}
           </button>
@@ -222,9 +226,6 @@ export function PagesPanel({ store, layout }: { store: EditorStore; layout: Docu
     </div>
   );
 }
-
-/** Height of the page thumbnails in the bottom strip (px). */
-const THUMB_HEIGHT = 56;
 
 // ---------------------------------------------------------------------
 // Layers

@@ -21,6 +21,10 @@ export const HISTORY_LIMIT = 50;
 const SAVE_DELAY_MS = 2000;
 const COALESCE_MS = 1200;
 
+/** The editor's side panels, shown or hidden from the Exibir menu. */
+export type PanelKey = "properties" | "layers" | "variables" | "pages";
+export type Panels = Record<PanelKey, boolean>;
+
 export type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
 
 export interface TableSelection {
@@ -61,6 +65,8 @@ export interface EditorState {
   textEditing: TextEditing | null;
   /** An element is being moved, resized or rotated (from its first change until release): overlays such as the format bar hide. */
   dragging: boolean;
+  /** Which side panels are shown; remembered in the browser. */
+  panels: Panels;
 }
 
 type Listener = () => void;
@@ -93,6 +99,7 @@ export class EditorStore {
       notice: null,
       textEditing: null,
       dragging: false,
+      panels: { properties: true, layers: true, variables: true, pages: true },
     };
   }
 
