@@ -2,7 +2,7 @@
 
 // The editor's single top bar, after Office's (docs/templates/design.md §15):
 //
-//   logo  Nome · status | Arquivo Editar Inserir Exibir | ↶ ↷ |   salvo ✓  avisos  − 85% + ⤢  Prévia  [Publicar]
+//   logo  Nome · status | Arquivo Editar Inserir Exibir | ↶ ↷ |   salvo ✓  🔔 avisos  − 85% + ⤢  Prévia  [Publicar]
 //
 // The menus open on click; while one is open, hovering another switches to
 // it (as in Office). Arrow keys move between items and menus, Escape or a
@@ -11,7 +11,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Alert, Pill } from "@/components/ui";
 import { renameTemplate } from "@/lib/templates";
 import {
   addElement,
@@ -29,8 +28,11 @@ import {
 } from "./actions";
 import { ICONS, icon } from "./panels";
 import { resources } from "./resources";
+import { SIGNATURE_PREF } from "./signature";
 import { setPanels } from "./resizable";
 import { useEditor, type EditorStore } from "./store";
+import type { EditorWarning } from "./warnings";
+import { WarningsMenu } from "./WarningsMenu";
 
 export type Dialog = "background" | "image" | "logo" | "table" | "publish" | "versions" | "duplicate" | "preview" | null;
 
@@ -47,11 +49,14 @@ export function EditorHeader({
   store,
   onDialog,
   warnings,
+  pageLabel,
 }: {
   store: EditorStore;
   onDialog: (d: Dialog) => void;
-  /** Warnings of the page being shown. */
-  warnings: string[];
+  /** Warnings of the page being shown (ignored ones included). */
+  warnings: EditorWarning[];
+  /** "Página 2 (Verso)", when the template has more than one page. */
+  pageLabel: string | null;
 }) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
@@ -62,6 +67,7 @@ export function EditorHeader({
   const canRedo = useEditor(store, (s) => s.canRedo);
   const selection = useEditor(store, (s) => s.selection);
   const pageSize = useEditor(store, (s) => s.doc.pageSize);
+  const showSignature = useEditor(store, (s) => s.showSignature);
   const panels = useEditor(store, (s) => s.panels);
   const background = useEditor(store, (s) => (s.doc.pages[s.pageIndex] ?? s.doc.pages[0]).background);
   const backgroundName = background ? resources.asset(background.assetId)?.view?.originalName : null;
@@ -98,6 +104,11 @@ export function EditorHeader({
     }
   };
 
+  const toggleSignature = () => {
+    const next = !showSignature;
+    store.set({ showSignature: next });
+    localStorage.setItem(SIGNATURE_PREF, next ? "on" : "off");
+  };
   const setZoom = (z: number) => store.set({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) });
   const current = zoom > 0 ? zoom : 1;
   const one = selection.length > 0;
@@ -177,6 +188,8 @@ export function EditorHeader({
     {
       label: "Exibir",
       items: [
+        { label: "Área da assinatura digital", checked: showSignature, toggle: true, onSelect: toggleSignature },
+        { kind: "separator" },
         { kind: "label", label: "Painéis" },
         { label: "Editor", shortcut: "à direita", checked: panels.properties, toggle: true, onSelect: () => setPanels(store, { properties: !panels.properties }) },
         { label: "Camadas", shortcut: "à esquerda", checked: panels.layers, toggle: true, onSelect: () => setPanels(store, { layers: !panels.layers }) },
@@ -242,7 +255,7 @@ export function EditorHeader({
           </span>
         )}
         <SaveIndicator save={save} onRetry={() => void store.saveNow()} />
-        <WarningsButton warnings={warnings} />
+        <WarningsMenu store={store} warnings={warnings} pageLabel={pageLabel} />
         <Divider />
         <div className="flex items-center" role="group" aria-label="Zoom">
           <IconTool title="Diminuir zoom (Ctrl −)" onClick={() => setZoom(current / 1.2)} path="M6 12h12" />
@@ -304,38 +317,6 @@ function SaveIndicator({ save, onRetry }: { save: { state: string; error: string
         tentar de novo
       </button>
     </span>
-  );
-}
-
-function WarningsButton({ warnings }: { warnings: string[] }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
-  if (warnings.length === 0) return <Pill tone="good">sem avisos</Pill>;
-  return (
-    <div className="relative" ref={ref}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((s) => !s)}>
-        <Pill tone="warn">{warnings.length} aviso(s)</Pill>
-      </button>
-      {open && (
-        <div className="absolute top-full right-0 z-40 mt-1 w-96">
-          <Alert kind="warning">
-            <ul className="list-disc space-y-0.5 pl-5">
-              {warnings.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </Alert>
-        </div>
-      )}
-    </div>
   );
 }
 

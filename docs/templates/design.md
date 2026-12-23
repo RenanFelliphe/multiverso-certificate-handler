@@ -135,6 +135,36 @@ por engano); é configurado no painel da página.
 Recomendação exibida no envio: imagem com pelo menos 300 dpi
 (A4 = 3508 × 2480 px).
 
+### 6.3 Área da assinatura digital
+O Portal de Assinaturas Energisa carimba o mesmo texto, sempre no mesmo
+lugar, em toda página assinada: duas linhas de 8 pt **na base** e as
+mesmas duas linhas **giradas na borda direita**. O editor desenha essa
+área na página (hachurado = onde o texto cai; tracejado = margem segura
+de 3 mm) e **avisa**, sem impedir, quando um item fica nela:
+
+- vermelho: o item está sobre o texto do carimbo e deve ficar coberto;
+- âmbar: o item está só na margem (perto demais).
+
+Os avisos entram na lista de avisos da página e podem ser ignorados por
+elemento (§15.1): um ignorado não aparece mais nem destaca a área. Itens que cobrem metade
+da página ou mais (fundos) não geram aviso; um grupo conta como um item.
+**Exibir › Área da assinatura digital** (guardado no navegador): ligada,
+a área aparece sempre; desligada, só a parte (base ou direita) em que
+algum item encosta aparece, e só enquanto ele encosta. Os avisos valem
+nos dois casos.
+
+Medidas (pt, tiradas de um certificado assinado, A4 paisagem, a partir
+dos cantos de baixo, como o PDF conta):
+
+| Carimbo | Ao longo da página | Espessura |
+|---|---|---|
+| Base | x 58 → 536 | 24,5 → 43,5 acima da borda de baixo |
+| Direita | y 55,5 → 533,5 acima da borda de baixo | 31,5 → 50,5 da borda direita |
+
+A4 retrato ainda não foi medido: supõem-se as mesmas distâncias aos
+cantos de baixo. Com vários assinantes a primeira linha pode ficar
+mais longa que os 477 pt medidos.
+
 ## 7. Documento (JSON)
 
 ```jsonc
@@ -155,7 +185,8 @@ Recomendação exibida no envio: imagem com pelo menos 300 dpi
 ### 7.1 Campos comuns a todo elemento
 `id`, `type`, `name`, `x`, `y`, `width`, `height` (pt, a partir do canto
 superior esquerdo), `rotation` (graus), `opacity` (0–1), `hidden`,
-`locked`.
+`locked` e, opcional, `ignoredWarnings` (códigos dos avisos ignorados
+neste elemento, §15.1).
 
 ### 7.2 Tipos
 
@@ -542,6 +573,24 @@ audit log.
   (os botões nunca saem da tela); **Prévia** sai da barra abaixo de 1280 px
   (continua em **Arquivo › Prévia…**); erro ao renomear aparece no aviso
   embaixo da página, não na barra.
+
+### 15.1 Avisos
+Como as notificações de uma rede social: um **sino** no topo, com a
+contagem de avisos **ativos** da página (vermelha se algum item vai sair
+errado ou coberto, âmbar se só pode sair), abre um **menu suspenso**. Nele,
+uma chave em pílula alterna entre duas listas, uma de cada vez:
+
+- **Ativos:** cada aviso com o nome do elemento e a mensagem; clicar
+  seleciona o elemento na página. O **✕** ignora aquele aviso **só para
+  aquele elemento**, depois de uma confirmação.
+- **Ignorados:** os avisos ignorados, com **Restaurar**.
+
+O que foi ignorado fica no próprio elemento (`ignoredWarnings`), salvo
+no template, para todos que o editam; ignorar e restaurar entram no
+desfazer. Só se ignoram avisos que não mudam a emissão: assinatura
+digital (§6.3) e variante de fonte ausente. Os que impedem a emissão do
+certificado (texto que não cabe, variável sem valor, fonte ou imagem
+ausente) aparecem com "corrigir" e não têm ✕.
 
 ### Atalhos
 | Ação | Atalho |

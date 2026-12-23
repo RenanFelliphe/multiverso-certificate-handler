@@ -38,6 +38,8 @@ import { EditorHeader, type Dialog } from "./EditorHeader";
 import { PropertiesPanel } from "./Properties";
 import { COLLAPSE_SLACK, ResizeHandle, readPanels, setPanels, useColumnWidth, type ColumnSize } from "./resizable";
 import { resources } from "./resources";
+import { SIGNATURE_PREF } from "./signature";
+import { pageWarnings } from "./warnings";
 import { EditorStore, useEditor } from "./store";
 import { displayValues, useLayout, useResourcesVersion } from "./useLayout";
 
@@ -103,9 +105,9 @@ function EditorView({ store }: { store: EditorStore }) {
   const [duplicateFrom, setDuplicateFrom] = useState<string | null>(null);
   const layout = useLayout(doc);
 
-  // fit the page once the canvas exists
+  // fit the page once the canvas exists; the signature area as left last time
   useEffect(() => {
-    store.set({ zoom: 0, panels: readPanels() });
+    store.set({ zoom: 0, showSignature: localStorage.getItem(SIGNATURE_PREF) !== "off", panels: readPanels() });
   }, [store]);
 
   // warn before leaving with unsaved changes
@@ -179,15 +181,15 @@ function EditorView({ store }: { store: EditorStore }) {
     };
   }, [store]);
 
-  const warnings = layout.warnings;
-  const pageWarnings = warnings.filter((w) => w.pageIndex === pageIndex);
+  const warnings = pageWarnings(doc, layout, pageIndex);
 
   return (
     <div className="flex h-screen min-h-0 flex-col bg-white">
       <EditorHeader
         store={store}
         onDialog={setDialog}
-        warnings={pageWarnings.map((w) => `${w.elementName}: ${w.message}`)}
+        warnings={warnings}
+        pageLabel={doc.pages.length > 1 ? `Página ${pageIndex + 1}${doc.pages[pageIndex]?.name ? ` (${doc.pages[pageIndex].name})` : ""}` : null}
       />
       {template.archived && (
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">

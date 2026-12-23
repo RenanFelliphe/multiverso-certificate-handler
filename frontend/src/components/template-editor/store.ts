@@ -65,6 +65,8 @@ export interface EditorState {
   textEditing: TextEditing | null;
   /** An element is being moved, resized or rotated (from its first change until release): overlays such as the format bar hide. */
   dragging: boolean;
+  /** Draws the digital signature area on the page (design §6.3); remembered in the browser. */
+  showSignature: boolean;
   /** Which side panels are shown; remembered in the browser. */
   panels: Panels;
 }
@@ -99,6 +101,7 @@ export class EditorStore {
       notice: null,
       textEditing: null,
       dragging: false,
+      showSignature: true,
       panels: { properties: true, layers: true, variables: true, pages: true },
     };
   }

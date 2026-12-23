@@ -59,6 +59,7 @@ import { ElementFormatBar, barPosition } from "./FormatBar";
 import { fixTextBox, limitTextWidth } from "./actions";
 import { useEditor, type EditorStore } from "./store";
 import { displayValues } from "./useLayout";
+import { signatureConflicts, signatureZones } from "./signature";
 
 const PAD = 48;
 const SNAP_PX = 6;
@@ -123,6 +124,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
   const editingId = useEditor(store, (s) => s.editingId);
   const tableCell = useEditor(store, (s) => s.tableCell);
   const dragging = useEditor(store, (s) => s.dragging);
+  const showSignature = useEditor(store, (s) => s.showSignature);
 
   const page = doc.pages[pageIndex];
   const pageLayout = layout.pages[pageIndex];
@@ -165,6 +167,14 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     () => new Set(layout.warnings.filter((w) => w.pageIndex === pageIndex && w.code === "overflow").map((w) => w.elementId)),
     [layout, pageIndex]
   );
+
+  // digital signature area (recomputed while dragging: the warning shows live);
+  // turned off, only the parts some item touches show up
+  const signatureHits = useMemo(() => signatureConflicts(page, W, H).filter((c) => !c.ignored), [page, W, H]);
+  const signature = useMemo(() => {
+    const touched = new Set(signatureHits.flatMap((c) => c.zones));
+    return signatureZones(W, H).filter((zone) => showSignature || touched.has(zone.key));
+  }, [W, H, showSignature, signatureHits]);
 
   // Fit when asked (zoom ≤ 0) -------------------------------------------
   // The page and its margin must fit with no scrollbar: measured without
@@ -660,6 +670,38 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
           >
             {pageLayout && <PageDrawing layout={pageLayout} hidden={hideTableCellText} />}
 
+            {/* digital signature area: the stamp (hatched) and its safety margin (dashed) */}
+            {signature.length > 0 && (
+              <g pointerEvents="none">
+                <defs>
+                  <pattern id="signature-hatch" width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <rect width={6} height={6} fill="rgba(217,119,6,0.10)" />
+                    <line x1={0} y1={0} x2={0} y2={6} stroke="rgba(217,119,6,0.45)" strokeWidth={1.5} />
+                  </pattern>
+                </defs>
+                {signature.map((zone) => (
+                  <g key={zone.key}>
+                    <title>Assinatura digital: a plataforma de assinatura carimba este texto aqui em todo certificado. O tracejado é a margem segura.</title>
+                    <rect {...zone.safe} fill="rgba(217,119,6,0.04)" stroke="#d97706" strokeWidth={1 / z} strokeDasharray={`${5 / z} ${3 / z}`} />
+                    <rect {...zone.stamp} fill="url(#signature-hatch)" />
+                    <text
+                      x={zone.stamp.x + zone.stamp.width / 2}
+                      y={zone.stamp.y + zone.stamp.height / 2}
+                      transform={zone.key === "side" ? `rotate(-90 ${zone.stamp.x + zone.stamp.width / 2} ${zone.stamp.y + zone.stamp.height / 2})` : undefined}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={Math.min(12, Math.max(7, 10 / z))}
+                      fontFamily="system-ui, sans-serif"
+                      fontWeight={600}
+                      fill="#b45309"
+                    >
+                      Assinatura digital
+                    </text>
+                  </g>
+                ))}
+              </g>
+            )}
+
             {/* hit areas, back to front */}
             {page.elements.map((el) =>
               el.hidden ? null : (
@@ -679,6 +721,14 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
               const f = locate(page.elements, id);
               if (!m || !f) return null;
               return <polygon key={`w-${id}`} points={corners(m, { x: 0, y: 0, width: f.element.width, height: f.element.height })} fill="rgba(220,38,38,0.06)" stroke="#dc2626" strokeDasharray="4 3" strokeWidth={1.2 / z} pointerEvents="none" />;
+            })}
+
+            {/* items the signature would cover (red: on the stamp; amber: in the margin) */}
+            {signatureHits.map(({ element, onStamp }) => {
+              const b = pageBounds(page, element.id);
+              if (!b) return null;
+              const color = onStamp ? "#dc2626" : "#d97706";
+              return <rect key={`sig-${element.id}`} {...b} fill={onStamp ? "rgba(220,38,38,0.06)" : "none"} stroke={color} strokeDasharray={`${4 / z} ${3 / z}`} strokeWidth={1.2 / z} pointerEvents="none" />;
             })}
 
             {/* selection outlines */}

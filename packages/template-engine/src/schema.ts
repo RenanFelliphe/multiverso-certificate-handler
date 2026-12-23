@@ -136,6 +136,8 @@ const common = {
   opacity: opacity.default(1),
   hidden: z.boolean().default(false),
   locked: z.boolean().default(false),
+  /** Editor warnings ignored for this element, by code ("signature", …). Omitted = none. */
+  ignoredWarnings: z.array(z.string().min(1).max(40)).max(20).optional(),
 };
 
 /**
@@ -291,6 +293,7 @@ interface ElementCommon {
   opacity: number;
   hidden: boolean;
   locked: boolean;
+  ignoredWarnings?: string[];
 }
 
 export type TextElement = z.infer<typeof textElementSchema>;
