@@ -78,6 +78,7 @@ import { rateLimitPerUser } from './rateLimit';
 import { analyzeCsv, GeneratedFile, parseStudentInput } from './services';
 import { createServiceClient } from './supabase';
 import { importsRouter } from './imports/routes';
+import { googleFonts, type GoogleFonts } from './templates/googleFonts';
 import { templatesRouter } from './templates/routes';
 import { dbResources } from './templates/resources';
 import { batchGenerateHandler } from './batches/generateJob';
@@ -124,6 +125,8 @@ export interface AppDeps {
   users: UserDirectory;
   /** Web interface address for the invite links (APP_URL); null = the owner's browser origin. */
   appUrl?: string | null;
+  /** Google Fonts catalog (GOOGLE_FONTS_API_KEY); null/absent = the editor only takes uploaded files. */
+  googleFonts?: GoogleFonts | null;
 }
 
 // multer decodes multipart file names as latin1; browsers send UTF-8.
@@ -354,7 +357,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use('/api', catalogRouter(deps.db));
   app.use('/api', certificatesRouter(deps.db, deps.certificateFiles));
   app.use('/api', importsRouter(deps.db, upload, dbResources(deps.db, deps.templateFiles)));
-  app.use('/api', templatesRouter(deps.db, deps.templateFiles, upload));
+  app.use('/api', templatesRouter(deps.db, deps.templateFiles, upload, deps.googleFonts ?? null));
   app.use(
     '/api',
     batchesRouter({
@@ -457,7 +460,9 @@ async function main(): Promise<void> {
     toolFiles,
     users: supabaseDirectory(supabase),
     appUrl: env.appUrl,
+    googleFonts: env.googleFontsApiKey ? googleFonts({ apiKey: env.googleFontsApiKey }) : null,
   });
+  if (!env.googleFontsApiKey) console.log('Google Fonts: sem GOOGLE_FONTS_API_KEY — a busca de fontes no editor fica desligada.');
 
   // Abandoned/old jobs and expired history files: at startup and daily
   // (both idempotent; a failure is logged and retried the next day).

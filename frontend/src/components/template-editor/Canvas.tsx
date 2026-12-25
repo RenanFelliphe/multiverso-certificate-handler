@@ -6,6 +6,8 @@
 //   - click selects (Shift adds/removes), dragging on the empty page
 //     selects by area; a click on a group selects the group, a double
 //     click selects the item inside it; double click on a text edits it;
+//     a locked item is left out: a click goes through it, a drag over it
+//     doesn't take it, only a double click (or the layers) selects it;
 //   - drag to move (magnetic guides on the page edges and center and on
 //     the other items; hold Alt to turn them off), handles to resize (Shift
 //     keeps the proportion; images keep it by default) and to rotate
@@ -427,12 +429,20 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
     }
     const hit = deepHit(page.elements, point, [1, 0, 0, 1, 0, 0]);
     if (!hit) return;
-    if (hit.type === "text" && !hit.locked && sel.includes(hit.id)) {
+    // a locked item (a single click goes through it) is selected with a
+    // double click: the outermost locked one, and never edited
+    const found = locate(page.elements, hit.id);
+    const locked = found && [...found.parents, found.element].find((x) => x.locked);
+    if (locked) {
+      store.select([locked.id]);
+      return;
+    }
+    if (hit.type === "text" && sel.includes(hit.id)) {
       store.set({ selection: [hit.id], editingId: hit.id });
       return;
     }
     store.select([hit.id]);
-    if (hit.type === "text" && !hit.locked) store.set({ editingId: hit.id });
+    if (hit.type === "text") store.set({ editingId: hit.id });
   };
 
   const onBackgroundDown = (e: ReactPointerEvent) => {
@@ -456,7 +466,7 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
         if (r.width * z < 3 && r.height * z < 3) return;
         const current = store.page;
         const hits = current.elements
-          .filter((el) => !el.hidden)
+          .filter((el) => !el.hidden && !el.locked)
           .filter((el) => {
             const b = pageBounds(current, el.id);
             return b && b.x < r.x + r.width && b.x + b.width > r.x && b.y < r.y + r.height && b.y + b.height > r.y;
@@ -716,7 +726,9 @@ export function Canvas({ store, layout }: { store: EditorStore; layout: Document
                   key={el.id}
                   points={corners(worldOf([1, 0, 0, 1, 0, 0], el), hitBox(el, tableHeights))}
                   fill="transparent"
-                  className={el.locked ? "cursor-default" : "cursor-move"}
+                  // locked: clicks go through it (to what is behind, or the page: a drag selects)
+                  pointerEvents={el.locked ? "none" : undefined}
+                  className="cursor-move"
                   onPointerDown={(e) => onElementDown(e, el)}
                 />
               )

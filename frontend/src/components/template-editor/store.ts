@@ -13,7 +13,7 @@
 // overwrite (design §11).
 
 import { useSyncExternalStore } from "react";
-import type { CellRange, Page, TemplateDocument, TextStyle } from "@certificados/template-engine";
+import type { CellRange, Page, TemplateDocument, TextContent, TextStyle } from "@certificados/template-engine";
 import { ApiError } from "@/lib/api";
 import { saveDraft, type TemplateDetail } from "@/lib/templates";
 
@@ -45,6 +45,8 @@ export interface TextEditing {
   style: TextStyle;
   /** Applies a style to the selected stretch. */
   apply: (patch: Partial<TextStyle>) => void;
+  /** The selected stretch with its look (clipboard.ts); null when nothing is selected. */
+  copy: () => TextContent | null;
 }
 
 export interface EditorState {

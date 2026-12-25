@@ -222,6 +222,10 @@ vertical, base; distribuir horizontalmente e verticalmente.
 
 - Elemento girado usa a caixa que o envolve já girado.
 - Elementos bloqueados não se movem (o botão avisa quantos foram ignorados).
+  Na página eles são ignorados: o clique atravessa (seleciona o que está
+  atrás, ou começa a seleção por arraste), a seleção por arraste e o
+  Ctrl+A não os pegam. São selecionados com duplo clique (sem entrar em
+  edição) ou pelas Camadas.
 - Dentro de um grupo, o editor do grupo alinha e espaça os itens dele (§9.5).
 - **Vários itens selecionados, sem agrupar:** o painel Editor mostra os
   mesmos controles do editor de grupo — **alinhar itens entre si**,
@@ -252,10 +256,27 @@ podem ser editadas nem ter o nome reutilizado.
 | `{edicao}` | edição | Turma Nov/2026 |
 | `{edicao_inicio}` / `{edicao_fim}` | edição, por extenso | 1 de novembro de 2026 |
 | `{edicao_periodo}` | edição | 1 a 30 de novembro de 2026 |
+| `{edicao_data}` | edição: Data/Duração, por extenso (abaixo) | dias 04, 11 e 18 de novembro de 2026 |
+| `{edicao_data_numerica}` | edição: Data/Duração, DD/MM/AAAA | dias 04/11/2026, 11/11/2026 e 18/11/2026 |
 | `{edicao_cidade}` | edição | Cataguases |
 | `{edicao_modalidade}` | edição | Online ao vivo |
 | `{edicao_instrutores}` | edição | Ana Lima e João Souza |
+| `{data_emissao}` | dia em que o lote foi gerado (horário de Brasília), por extenso | 15 de dezembro de 2026 |
 | `{aluno_email}`, `{aluno_cidade}`, `{aluno_uf}` | aluno (quando houver) | Cataguases, MG |
+
+**Data/Duração.** A edição escolhe no calendário **Dias** (os dias de aula)
+ou **Intervalo** (primeiro e último dia). A frase junta os dias por mês e
+ano: "dia 17 de janeiro de 2026", "dias 28 de novembro e 02 de dezembro de
+2026", "dias 30 de dezembro de 2026 e 02 de janeiro de 2027"; o intervalo
+sai como "entre os dias 21 e 25 de março de 2026" (ou com os meses e anos
+dos dois lados, quando diferem). O formato é escolhido no template, pela
+variável inserida (por extenso ou DD/MM/AAAA). A frase começa em
+minúscula, para ficar no meio da frase ("…nos {edicao_data}…"), e ganha
+maiúscula quando abre o parágrafo ou vem depois de um ponto final.
+
+**Data de emissão.** É o dia em que o lote é gerado, não o da assinatura;
+fica gravada com o lote (2ª via repete a mesma). Para outra data, crie
+uma variável personalizada de valor fixo.
 
 Variável do sistema vazia (ex.: edição sem cidade) segue a mesma regra
 das personalizadas: o template define um valor padrão ou marca o
@@ -440,6 +461,17 @@ opcionais (ausente = nenhum), então documentos antigos não mudam.
   Onde falta uma variação, o botão correspondente (negrito/itálico) fica
   desativado para aquela fonte — o PDF nunca simula um estilo que a fonte
   não tem.
+- **Seletor de fonte com pesquisa** (barra sobre o texto e painel): cada
+  nome escrito na própria fonte; "Adicionar fonte…" abre o diálogo já
+  pesquisando o que foi digitado.
+- **Pesquisar no Google Fonts** (aba padrão do diálogo, quando o backend
+  tem `GOOGLE_FONTS_API_KEY`): busca por nome e categoria no catálogo do
+  Google (lido uma vez por dia), prévia do nome na própria fonte (pela
+  API, o navegador não fala com o Google) e "Adicionar": a API baixa os
+  TTF estáticos de 400, 700, 400 itálico e 700 itálico (pesos exatos; o
+  que faltar fica desativado) e grava como fonte enviada (auditado como
+  `font.import`). Todas as famílias de lá são OFL/Apache/UFL. Sem a
+  chave, o diálogo mostra só o envio de arquivo.
 - **Envio de novas famílias por admin ou owner:** nome da família +
   arquivos `.ttf`/`.otf` (regular obrigatório; os demais opcionais). Se
   faltar uma variação, o botão correspondente fica desativado para

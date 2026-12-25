@@ -229,6 +229,25 @@ describe('caixa variável', () => {
   });
 });
 
+describe('data/duração no meio ou no início da frase', () => {
+  const values = { edicao_data: 'dias 04 e 11 de março de 2026' };
+  const first = (runs: unknown[]) => texts(lay(content({ style: base, paragraphs: [para(runs)] }), 1000, 1000, FIXED, values).ops)[0].text;
+
+  it('fica em minúscula no meio da frase', () => {
+    assert.equal(first([{ text: 'nos ' }, { variable: 'edicao_data' }]), 'nos dias 04 e 11 de março de 2026');
+  });
+
+  it('ganha maiúscula ao abrir o parágrafo ou depois de um ponto final', () => {
+    assert.equal(first([{ variable: 'edicao_data' }]), 'Dias 04 e 11 de março de 2026');
+    assert.equal(first([{ text: 'Curso concluído. ' }, { variable: 'edicao_data' }]), 'Curso concluído. Dias 04 e 11 de março de 2026');
+  });
+
+  it('outras variáveis não mudam', () => {
+    const laid = lay(content({ style: base, paragraphs: [para([{ variable: 'nome' }])] }), 1000, 1000, FIXED, { nome: 'ana' });
+    assert.equal(texts(laid.ops)[0].text, 'ana');
+  });
+});
+
 describe('variáveis e fontes ausentes', () => {
   it('variável sem valor aparece como {nome} e avisa', () => {
     const laid = lay(content({ style: base, paragraphs: [para([{ variable: 'nome' }])] }), 100);

@@ -8,7 +8,18 @@ import { useRef, useState } from "react";
 import { SYSTEM_VARIABLES, type TemplateDocument } from "@certificados/template-engine";
 import { Popover } from "./Popover";
 
-export function VariableMenu({ doc, onPick, label = "{ } Variável" }: { doc: TemplateDocument; onPick: (name: string) => void; label?: string }) {
+/** The variable mark (braces around an x), wherever a variable is inserted. */
+export function VariableIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M8 4c-2 0-3 1-3 3v2c0 1.5-1 3-2 3 1 0 2 1.5 2 3v2c0 2 1 3 3 3" />
+      <path d="M16 4c2 0 3 1 3 3v2c0 1.5 1 3 2 3-1 0-2 1.5-2 3v2c0 2-1 3-3 3" />
+      <path d="m9.5 9 5 6M14.5 9l-5 6" />
+    </svg>
+  );
+}
+
+export function VariableMenu({ doc, onPick }: { doc: TemplateDocument; onPick: (name: string) => void }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -44,10 +55,12 @@ export function VariableMenu({ doc, onPick, label = "{ } Variável" }: { doc: Te
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label="Inserir variável"
+        title="Inserir variável"
         onClick={() => (open ? close() : setOpen(true))}
-        className={`h-7 shrink-0 rounded-md px-2 text-xs font-semibold whitespace-nowrap text-brand-700 transition-colors hover:bg-brand-50 ${open ? "bg-brand-50" : ""}`}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-brand-700 transition-colors hover:bg-brand-50 ${open ? "bg-brand-50" : ""}`}
       >
-        {label}
+        <VariableIcon />
       </button>
       {open && (
         <Popover anchor={trigger} align="end" label="Inserir variável" onClose={close} className="max-h-80 w-72 p-2">

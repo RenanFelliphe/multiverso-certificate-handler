@@ -195,6 +195,10 @@ export interface Edition {
   name: string;
   startsOn: string;
   endsOn: string;
+  /** "interval": startsOn–endsOn; "days": the classDays (start and end are the first and last). */
+  dateMode: "interval" | "days";
+  /** yyyy-mm-dd, sorted; empty for an interval. */
+  classDays: string[];
   modality: Modality;
   city: string | null;
   instructors: string | null;
@@ -210,6 +214,8 @@ export interface EditionInput {
   name: string;
   startsOn: string;
   endsOn: string;
+  dateMode: "interval" | "days";
+  classDays: string[];
   modality: Modality | null;
   city: string | null;
   instructors: string | null;

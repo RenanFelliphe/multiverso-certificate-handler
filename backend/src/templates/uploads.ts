@@ -19,6 +19,7 @@ import type { Db } from '../db';
 import { UserError } from '../errors';
 import type { FileStore } from '../fileStore';
 import { tidy } from '../catalog/input';
+import type { GoogleFonts } from './googleFonts';
 import { readFontFile, VARIANT_COLUMNS } from './resources';
 
 export const MAX_ASSET_BYTES = 15 * 1024 * 1024;
@@ -300,8 +301,44 @@ export async function uploadFont(
   const family = typeof familyInput === 'string' ? tidy(familyInput) : '';
   if (family.length < 2 || family.length > 80) throw new UserError('informe o nome da família (2 a 80 caracteres)', 422, 'invalid_field');
   if (!files.regular) throw new UserError('envie o arquivo da variação regular', 422, 'invalid_field');
+  // design §16 risk: the uploader answers for the license; recorded in the audit
+  return saveFont(db, store, user, family, files, 'font.upload', {});
+}
+
+/**
+ * A family from the Google Fonts catalog (googleFonts.ts): its files are
+ * downloaded by the API and kept like an uploaded font.
+ */
+export async function importGoogleFont(db: Db, store: FileStore, user: AuthUser, google: GoogleFonts | null, body: unknown): Promise<FontView> {
+  if (!google) throw new UserError('a busca no Google Fonts não está configurada (GOOGLE_FONTS_API_KEY no backend/.env)', 503, 'not_configured');
+  const name = typeof (body as { family?: unknown } | null)?.family === 'string' ? tidy((body as { family: string }).family) : '';
+  if (!name) throw new UserError('informe a família', 422, 'invalid_field');
+  await checkFamilyFree(db, name);
+  const { family, files } = await google.files(name);
+  return saveFont(db, store, user, family, files, 'font.import', { source: 'google_fonts' });
+}
+
+async function checkFamilyFree(db: Db, family: string): Promise<void> {
   const [taken] = await db.query('select 1 from public.fonts where lower(family) = lower($1)', [family]);
   if (taken) throw new UserError(`já existe a fonte "${family}"`, 409, 'duplicate');
+}
+
+/** Families already registered (lowercase), to mark the catalog's results. */
+export async function registeredFamilies(db: Db): Promise<Set<string>> {
+  const rows = await db.query<{ family: string }>('select lower(family) as family from public.fonts');
+  return new Set(rows.map((r) => r.family));
+}
+
+async function saveFont(
+  db: Db,
+  store: FileStore,
+  user: AuthUser,
+  family: string,
+  files: Partial<Record<FontVariant, Uint8Array>>,
+  action: 'font.upload' | 'font.import',
+  details: Record<string, unknown>
+): Promise<FontView> {
+  await checkFamilyFree(db, family);
 
   const exts = {} as Partial<Record<FontVariant, 'ttf' | 'otf'>>;
   for (const variant of FONT_VARIANTS) {
@@ -324,8 +361,7 @@ export async function uploadFont(
        values ($1, $2, 'uploaded', $3, $4, $5, $6, $7)`,
       [id, family, paths.regular, paths.bold ?? null, paths.italic ?? null, paths.boldItalic ?? null, user.id]
     );
-    // design §16 risk: the uploader answers for the license; recorded here
-    await audit(tx, user, 'font.upload', 'font', id, { family, variants: Object.keys(paths) });
+    await audit(tx, user, action, 'font', id, { family, variants: Object.keys(paths), ...details });
   });
   return fontView(await getFontRow(db, id));
 }

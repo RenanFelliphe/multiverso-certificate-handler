@@ -12,7 +12,9 @@
 // come back from the Exibir menu (resizable.tsx).
 //
 // Shortcuts (§15) work while the focus isn't in a field or in a text
-// being edited.
+// being edited; in a text being edited, undo/redo, save and zoom still
+// do (the rest is the text's: copy, paste, bold…). Text pasted on the
+// page becomes a new text element (clipboard.ts).
 
 import { useEffect, useRef, useState } from "react";
 import { fitTextBoxes } from "@certificados/template-engine";
@@ -26,12 +28,15 @@ import {
   groupSelection,
   makeImage,
   makeTable,
+  DEFAULT_STYLE,
   nudgeSelection,
   pastePayload,
+  pasteText,
   pickPageBackground,
   ungroupSelection,
 } from "./actions";
 import { Canvas } from "./Canvas";
+import { TEXT_CLIPBOARD, clipboardText } from "./clipboard";
 import { AssetPicker, ConflictDialog, DuplicateDialog, PreviewDialog, PublishDialog, TableDialog, VersionsDialog } from "./dialogs";
 import { LogoLibrary } from "./LogoLibrary";
 import { LayersPanel, PAGES_CHROME, PagesPanel, VariablesPanel } from "./panels";
@@ -74,7 +79,13 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
-  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+  return el.isContentEditable || isField(el);
+}
+
+/** A form field (not the text being edited): keeps its own shortcuts, as Ctrl+Z. */
+function isField(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 }
 
 function EditorView({ store }: { store: EditorStore }) {
@@ -126,25 +137,38 @@ function EditorView({ store }: { store: EditorStore }) {
   // Shortcuts -----------------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || store.getState().editingId) return;
       if (document.querySelector('[role="dialog"]')) return;
-      // the top bar's menus use the arrows, Enter and Escape themselves
-      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="menubar"]'))) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const run = (fn: () => void) => {
         e.preventDefault();
         fn();
       };
+      // saving works from anywhere (never the browser's "save page")
+      if (mod && key === "s") return run(() => void store.saveNow());
+      const zoom = () => {
+        if (mod && key === "0") return run(() => store.set({ zoom: 0 }));
+        if (mod && (key === "=" || key === "+")) return run(() => store.set({ zoom: Math.min(6, store.getState().zoom * 1.2) }));
+        if (mod && key === "-") return run(() => store.set({ zoom: Math.max(0.1, store.getState().zoom / 1.2) }));
+      };
+      // a text being edited: the text editor has no history of its own —
+      // each change is a step of the editor's (the content follows undo)
+      if (store.getState().editingId && !isField(e.target)) {
+        if (mod && key === "z" && !e.shiftKey) return run(() => store.undo());
+        if (mod && ((key === "z" && e.shiftKey) || key === "y")) return run(() => store.redo());
+        return zoom();
+      }
+      if (isTyping(e.target) || store.getState().editingId) return;
+      // the top bar's menus use the arrows, Enter and Escape themselves
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="menubar"]'))) return;
       if (mod && key === "z" && !e.shiftKey) return run(() => store.undo());
       if (mod && ((key === "z" && e.shiftKey) || key === "y")) return run(() => store.redo());
       if (mod && key === "d") return run(() => duplicateSelection(store));
       if (mod && key === "g" && e.shiftKey) return run(() => ungroupSelection(store));
       if (mod && key === "g") return run(() => groupSelection(store));
-      if (mod && key === "a") return run(() => store.select(store.page.elements.filter((el) => !el.hidden).map((el) => el.id)));
-      if (mod && key === "0") return run(() => store.set({ zoom: 0 }));      if (mod && (key === "=" || key === "+")) return run(() => store.set({ zoom: Math.min(6, store.getState().zoom * 1.2) }));
-      if (mod && key === "-") return run(() => store.set({ zoom: Math.max(0.1, store.getState().zoom / 1.2) }));
-      if (mod && key === "s") return run(() => void store.saveNow());
+      // locked items are left out, as in a drag selection
+      if (mod && key === "a") return run(() => store.select(store.page.elements.filter((el) => !el.hidden && !el.locked).map((el) => el.id)));
+      if (mod && (key === "0" || key === "=" || key === "+" || key === "-")) return zoom();
       if (key === "delete" || key === "backspace") return run(() => deleteSelection(store));
       if (key === "escape") return run(() => store.select([]));
       const step = e.shiftKey ? 10 : 1;
@@ -153,29 +177,62 @@ function EditorView({ store }: { store: EditorStore }) {
       if (key === "arrowup") return run(() => nudgeSelection(store, 0, -step));
       if (key === "arrowdown") return run(() => nudgeSelection(store, 0, step));
     };
-    // copy/paste through the clipboard events: works between templates and tabs
-    const onCopy = (e: ClipboardEvent) => {
-      if (isTyping(e.target) || store.getState().editingId) return;
+    // Copy/paste through the clipboard events: works between templates and tabs.
+    // A text being edited copies the stretch itself (HTML and plain text);
+    // here it also goes with its look (clipboard.ts). It is read before the
+    // text editor handles the event (a cut empties the selection) and
+    // written after it (the text editor clears the clipboard data first).
+    let stretch: string | null = null;
+    const readStretch = (e: ClipboardEvent) => {
+      const { editingId, textEditing } = store.getState();
+      // (the stretch may start at a variable tag, which isn't editable itself)
+      const inText = e.target instanceof Element && e.target.closest(".tpl-text-editor");
+      const content = editingId && textEditing && inText ? textEditing.copy() : null;
+      stretch = content ? JSON.stringify(content) : null;
+    };
+    // Otherwise the selected elements are copied.
+    const copyElements = (e: ClipboardEvent): boolean => {
+      if (store.getState().editingId) {
+        if (stretch) e.clipboardData?.setData(TEXT_CLIPBOARD, stretch);
+        stretch = null;
+        return false;
+      }
+      if (isTyping(e.target)) return false;
       const payload = copyPayload(store);
-      if (!payload) return;
+      if (!payload) return false;
       e.clipboardData?.setData("text/plain", payload);
       e.preventDefault();
+      return true;
     };
+    const onCopy = (e: ClipboardEvent) => void copyElements(e);
+    // only elements copied here are removed (a stretch cut in a text is the text editor's)
     const onCut = (e: ClipboardEvent) => {
-      onCopy(e);
-      if (e.defaultPrevented) deleteSelection(store);
+      if (copyElements(e)) deleteSelection(store);
     };
     const onPaste = (e: ClipboardEvent) => {
       if (isTyping(e.target) || store.getState().editingId) return;
+      if (document.querySelector('[role="dialog"]')) return;
       const text = e.clipboardData?.getData("text/plain");
-      if (text && pastePayload(store, text)) e.preventDefault();
+      if (text && pastePayload(store, text)) {
+        e.preventDefault();
+        return;
+      }
+      // any other text becomes a new text element
+      const content = clipboardText(e.clipboardData, DEFAULT_STYLE);
+      if (!content) return;
+      e.preventDefault();
+      pasteText(store, content);
     };
     window.addEventListener("keydown", onKey);
+    document.addEventListener("copy", readStretch, true);
+    document.addEventListener("cut", readStretch, true);
     document.addEventListener("copy", onCopy);
     document.addEventListener("cut", onCut);
     document.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("copy", readStretch, true);
+      document.removeEventListener("cut", readStretch, true);
       document.removeEventListener("copy", onCopy);
       document.removeEventListener("cut", onCut);
       document.removeEventListener("paste", onPaste);

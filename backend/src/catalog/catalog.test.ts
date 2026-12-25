@@ -312,6 +312,30 @@ describe('cadastros', () => {
       assert.equal((await create(course.id, { name: 'Y', startsOn: '2026-01-01', endsOn: '2026-01-02', goal: 0 })).status, 422);
     });
 
+    it('datas por dias de aula: início e fim seguem os dias; volta a intervalo', async () => {
+      const own = (await t.call('/api/courses', { method: 'POST', token: admin, json: { name: 'Curso por Dias', defaultHours: 4, defaultModality: 'live_online' } }))
+        .body;
+      const res = await create(own.id, { name: 'Turma Dias', dateMode: 'days', classDays: ['2026-12-18', '2026-12-04', '2026-12-11', '2026-12-04'] });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.equal(res.body.dateMode, 'days');
+      assert.deepEqual(res.body.classDays, ['2026-12-04', '2026-12-11', '2026-12-18']);
+      assert.equal(res.body.startsOn, '2026-12-04');
+      assert.equal(res.body.endsOn, '2026-12-18');
+
+      assert.equal((await create(own.id, { name: 'Sem dias', dateMode: 'days', classDays: [] })).status, 422);
+      assert.equal((await create(own.id, { name: 'Dia ruim', dateMode: 'days', classDays: ['2026-02-30'] })).status, 422);
+
+      const back = await t.call(`/api/editions/${res.body.id}`, {
+        method: 'PATCH',
+        token: admin,
+        json: { dateMode: 'interval', startsOn: '2026-12-01', endsOn: '2026-12-20' },
+      });
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      assert.equal(back.body.dateMode, 'interval');
+      assert.deepEqual(back.body.classDays, []);
+      assert.equal(back.body.startsOn, '2026-12-01');
+    });
+
     it('lista da mais recente para a mais antiga', async () => {
       await create(course.id, { name: 'Turma Out/2026', startsOn: '2026-10-01', endsOn: '2026-10-31' });
       await create(course.id, { name: 'Turma Dez/2026', startsOn: '2026-12-01', endsOn: '2026-12-20' });

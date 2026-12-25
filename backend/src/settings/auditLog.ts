@@ -89,6 +89,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'logo.update': 'Logo alterado',
   'logo.delete': 'Logo removido',
   'font.upload': 'Fonte enviada',
+  'font.import': 'Fonte importada do Google Fonts',
   'font.activate': 'Fonte ativada',
   'font.deactivate': 'Fonte desativada',
 

@@ -60,10 +60,12 @@ import {
   wrapToContent,
 } from "./actions";
 import { ColorPicker } from "./ColorPicker";
-import { AssetPicker, FontUploadDialog } from "./dialogs";
+import { AssetPicker } from "./dialogs";
+import { FontPicker } from "./FontPicker";
+import { FontSizeField } from "./FontSizeField";
 import { PanelTitle } from "./panels";
 import { Popover } from "./Popover";
-import { cssFamily, resources } from "./resources";
+import { resources } from "./resources";
 import { AlignIcon } from "./FormatBar";
 import { applyWholeStyle, changeCase, type CaseMode } from "./richText";
 import { useEditor, type EditorStore } from "./store";
@@ -83,7 +85,6 @@ function NumField({
   max,
   suffix,
   disabled,
-  presets,
 }: {
   label: string;
   /** null = no single value (e.g. different gaps): the field shows "—". */
@@ -94,8 +95,6 @@ function NumField({
   max?: number;
   suffix?: string;
   disabled?: boolean;
-  /** Common values, in a dropdown next to the field (typing any value still works). */
-  presets?: readonly number[];
 }) {
   // what is being typed; null = shows the value
   const [draft, setDraft] = useState<string | null>(null);
@@ -137,34 +136,6 @@ function NumField({
           }}
         />
         {suffix && <span className="pr-2 text-[10px] text-ink-400">{suffix}</span>}
-        {presets && (
-          <span className="relative flex shrink-0 items-center self-stretch border-l border-ink-200 text-ink-500 hover:bg-ink-50 hover:text-ink-800">
-            <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2" fill="none" stroke="currentColor" strokeWidth={2.2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-            </svg>
-            <select
-              aria-label={`${label}: valores comuns`}
-              title="Valores comuns"
-              disabled={disabled}
-              value={value !== null && presets.includes(value) ? String(value) : ""}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                setDraft(null);
-                onChange(Number(e.target.value));
-              }}
-              className="h-full w-6 cursor-pointer appearance-none rounded-r-lg bg-transparent text-transparent outline-none disabled:cursor-not-allowed"
-            >
-              <option value="" disabled hidden>
-                {value}
-              </option>
-              {presets.map((p) => (
-                <option key={p} value={p} className="text-ink-800">
-                  {String(p).replace(".", ",")} {suffix}
-                </option>
-              ))}
-            </select>
-          </span>
-        )}
       </span>
     </label>
   );
@@ -413,48 +384,7 @@ function PageProperties() {
 // ---------------------------------------------------------------------
 
 export function FontSelect({ family, onChange }: { family: string; onChange: (family: string) => void }) {
-  // reads the mutable resource cache: React Compiler must not memoize it
-  "use no memo";
-  const [uploading, setUploading] = useState(false);
-  const families = resources.fontFamilies;
-  const known = resources.familyOf(family);
-  return (
-    <div className="flex gap-1">
-      <select
-        aria-label="Fonte"
-        className={selectClass}
-        style={{ fontFamily: `"${cssFamily(family)}"` }}
-        value={known?.family ?? family}
-        onFocus={() => families.forEach((f) => void resources.ensureFonts([{ family: f.family, variant: "regular" }]))}
-        onChange={(e) => {
-          if (e.target.value === "__upload") return setUploading(true);
-          void resources.ensureFamily(e.target.value);
-          onChange(e.target.value);
-        }}
-      >
-        {!known && <option value={family}>{family} (não cadastrada)</option>}
-        {families
-          .filter((f) => f.active || f.family === known?.family)
-          .map((f) => (
-            <option key={f.id} value={f.family} style={{ fontFamily: `"${cssFamily(f.family)}"` }}>
-              {f.family}
-              {f.active ? "" : " (desativada)"}
-            </option>
-          ))}
-        <option value="__upload">+ Adicionar fonte…</option>
-      </select>
-      {uploading && (
-        <FontUploadDialog
-          onClose={() => setUploading(false)}
-          onDone={(name) => {
-            setUploading(false);
-            void resources.ensureFamily(name);
-            onChange(name);
-          }}
-        />
-      )}
-    </div>
-  );
+  return <FontPicker family={family} onChange={onChange} />;
 }
 
 /**
@@ -570,9 +500,6 @@ function FitToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   );
 }
 
-/** Common font sizes (the field still takes any size from 1 to 400 pt). */
-const FONT_SIZES = [8, 10, 12, 14, 16, 18, 24, 36, 48, 72] as const;
-
 function TextStyleSection({
   title,
   hint,
@@ -613,11 +540,12 @@ function TextStyleSection({
       <div className="grid grid-cols-2 gap-2">
         <div className="flex min-w-0 items-end gap-1">
           <div className="min-w-0 flex-1">
+            <span className="block text-[10px] font-semibold text-ink-400">Tamanho</span>
             {fit?.on ? (
               // the size comes from the box: shows the one in use
-              <NumField label="Tamanho" suffix="pt" value={Math.round(style.fontSize * fit.scale * 10) / 10} disabled onChange={() => {}} />
+              <FontSizeField value={Math.round(style.fontSize * fit.scale * 10) / 10} disabled onChange={() => {}} />
             ) : (
-              <NumField label="Tamanho" suffix="pt" value={style.fontSize} min={1} max={400} step={0.5} presets={FONT_SIZES} onChange={(fontSize) => onChange({ fontSize }, "size")} />
+              <FontSizeField value={style.fontSize} onChange={(fontSize) => onChange({ fontSize }, "size")} />
             )}
           </div>
           {fit && <FitToggle on={fit.on} onToggle={fit.onToggle} />}

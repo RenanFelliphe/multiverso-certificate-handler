@@ -24,10 +24,12 @@ import {
   uploadAsset,
   uploadFont,
   type AssetView,
+  type FontView,
   type PublishCheck,
   type TemplateDetail,
   type VersionView,
 } from "@/lib/templates";
+import { GoogleFontSearch } from "./GoogleFontSearch";
 import { resources } from "./resources";
 import type { EditorStore } from "./store";
 import { useResourcesVersion } from "./useLayout";
@@ -164,7 +166,12 @@ export function TableDialog({ onCreate, onClose }: { onCreate: (rows: number, co
 
 const VARIANT_LABELS: Record<FontVariant, string> = { regular: "Regular (obrigatória)", bold: "Negrito", italic: "Itálico", boldItalic: "Negrito itálico" };
 
-export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string) => void; onClose: () => void }) {
+/** Tab last used: the Google search starts open unless the API has no key. */
+let googleOff = false;
+
+export function FontUploadDialog({ query = "", onDone, onClose }: { query?: string; onDone: (family: string) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<"google" | "file">(googleOff ? "file" : "google");
+  const [googleEnabled, setGoogleEnabled] = useState(!googleOff);
   const [family, setFamily] = useState("");
   const [files, setFiles] = useState<Partial<Record<FontVariant, File>>>({});
   const [busy, setBusy] = useState(false);
@@ -183,40 +190,70 @@ export function FontUploadDialog({ onDone, onClose }: { onDone: (family: string)
     }
   };
 
+  const imported = async (font: FontView) => {
+    await resources.loadFamilies(true);
+    onDone(font.family);
+  };
+
+  const tabClass = (on: boolean) =>
+    `rounded-md px-3 py-1 text-sm font-medium transition-colors ${on ? "bg-white text-ink-900 shadow-sm" : "text-ink-600 hover:text-ink-900"}`;
+
   // the Modal is a portal (no ancestor traps it); React events still bubble
   // through the opener, so a click here does not end the text edit
   return (
     <Modal title="Adicionar fonte" onClose={onClose}>
-      <div className="space-y-4 text-sm">
-        <FormField label="Nome da família">
-          <input className={`${fieldClass} w-full`} value={family} maxLength={80} onChange={(e) => setFamily(e.target.value)} placeholder="Ex.: Minha Fonte" />
-        </FormField>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {FONT_VARIANTS.map((v) => (
-            <FormField key={v} label={VARIANT_LABELS[v]}>
-              <input
-                type="file"
-                accept=".ttf,.otf"
-                className="block w-full text-xs"
-                onChange={(e) => setFiles((f) => ({ ...f, [v]: e.target.files?.[0] }))}
-              />
-            </FormField>
-          ))}
+      {googleEnabled && (
+        <div className="mb-4 flex w-fit gap-1 rounded-lg bg-ink-100 p-1" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "google"} className={tabClass(tab === "google")} onClick={() => setTab("google")}>
+            Pesquisar no Google Fonts
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "file"} className={tabClass(tab === "file")} onClick={() => setTab("file")}>
+            Enviar arquivo
+          </button>
         </div>
-        <Alert kind="info">
-          Arquivos .ttf ou .otf. Variação que faltar fica desativada no editor (o PDF nunca simula negrito ou itálico). Envie só fontes
-          que vocês têm licença para usar e embutir em PDF — o envio fica registrado.
-        </Alert>
-        {error && <Alert kind="error">{error}</Alert>}
-        <div className="flex gap-3">
-          <Button onClick={() => void send()} loading={busy} disabled={family.trim().length < 2 || !files.regular}>
-            Adicionar fonte
-          </Button>
-          <Button variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
+      )}
+      {googleEnabled && tab === "google" ? (
+        <GoogleFontSearch
+          query={query}
+          onDone={(font) => void imported(font)}
+          onDisabled={() => {
+            googleOff = true;
+            setGoogleEnabled(false);
+            setTab("file");
+          }}
+        />
+      ) : (
+        <div className="space-y-4 text-sm">
+          <FormField label="Nome da família">
+            <input className={`${fieldClass} w-full`} value={family} maxLength={80} onChange={(e) => setFamily(e.target.value)} placeholder="Ex.: Minha Fonte" />
+          </FormField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {FONT_VARIANTS.map((v) => (
+              <FormField key={v} label={VARIANT_LABELS[v]}>
+                <input
+                  type="file"
+                  accept=".ttf,.otf"
+                  className="block w-full text-xs"
+                  onChange={(e) => setFiles((f) => ({ ...f, [v]: e.target.files?.[0] }))}
+                />
+              </FormField>
+            ))}
+          </div>
+          <Alert kind="info">
+            Arquivos .ttf ou .otf. Variação que faltar fica desativada no editor (o PDF nunca simula negrito ou itálico). Envie só fontes
+            que vocês têm licença para usar e embutir em PDF — o envio fica registrado.
+          </Alert>
+          {error && <Alert kind="error">{error}</Alert>}
+          <div className="flex gap-3">
+            <Button onClick={() => void send()} loading={busy} disabled={family.trim().length < 2 || !files.regular}>
+              Adicionar fonte
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              Cancelar
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </Modal>
   );
 }

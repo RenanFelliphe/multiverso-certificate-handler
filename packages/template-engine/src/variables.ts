@@ -32,6 +32,10 @@ export const SYSTEM_VARIABLES: readonly SystemVariable[] = [
   { name: 'edicao_inicio', label: 'Início da edição', example: '1 de novembro de 2026' },
   { name: 'edicao_fim', label: 'Fim da edição', example: '30 de novembro de 2026' },
   { name: 'edicao_periodo', label: 'Período da edição', example: '1 a 30 de novembro de 2026' },
+  // the edition's days or interval (courseDatesText), in two formats
+  { name: 'edicao_data', label: 'Data/Duração (por extenso)', example: 'dias 04, 11 e 18 de novembro de 2026' },
+  { name: 'edicao_data_numerica', label: 'Data/Duração (DD/MM/AAAA)', example: 'dias 04/11/2026, 11/11/2026 e 18/11/2026' },
+  { name: 'data_emissao', label: 'Data de emissão (geração do lote)', example: '15 de dezembro de 2026' },
   { name: 'edicao_cidade', label: 'Cidade da edição', example: 'Cataguases' },
   { name: 'edicao_modalidade', label: 'Modalidade da edição', example: 'Online ao vivo' },
   { name: 'edicao_instrutores', label: 'Instrutores da edição', example: 'Ana Lima e João Souza' },
@@ -60,8 +64,18 @@ export function longSystemValues(): Record<string, string> {
     carga_horaria: '120',
     data_conclusao: '30 de setembro de 2026',
     edicao: 'Turma Especial de Setembro/2026 — Noite',
+    edicao_data: 'dias 26 e 28 de novembro e 01, 03, 05 e 08 de dezembro de 2026',
+    edicao_data_numerica: 'dias 26/11/2026, 28/11/2026, 01/12/2026, 03/12/2026, 05/12/2026 e 08/12/2026',
+    data_emissao: '30 de setembro de 2026',
   };
 }
+
+/**
+ * Variables written to sit mid-sentence ("…ministrado nos dias 04 e 11…"):
+ * they start with a lowercase letter, made uppercase where they open a
+ * paragraph or follow the end of a sentence (text.ts).
+ */
+export const SENTENCE_CASE_VARIABLES: ReadonlySet<string> = new Set(['edicao_data', 'edicao_data_numerica']);
 
 // ---------------------------------------------------------------------
 // Formats
@@ -103,6 +117,60 @@ export function longPeriod(start: [number, number, number], end: [number, number
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+export type DateParts = [number, number, number];
+
+/** When an edition happens (design §9.1): chosen days, or an interval. */
+export type CourseDates = { mode: 'days'; days: DateParts[] } | { mode: 'interval'; start: DateParts; end: DateParts };
+
+/** "a", "a e b", "a, b e c". */
+function listPt(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
+}
+
+const sameDay = (a: DateParts, b: DateParts) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const compareDays = (a: DateParts, b: DateParts) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const numeric = ([y, m, d]: DateParts) => `${pad(d)}/${pad(m)}/${y}`;
+const longPadded = ([y, m, d]: DateParts) => `${pad(d)} de ${MONTHS[m - 1]} de ${y}`;
+
+/**
+ * The phrase of the edition's dates, lowercase (it sits mid-sentence):
+ *   days:      "dia 17 de janeiro de 2026", "dias 04, 11 e 18 de dezembro de 2026",
+ *              "dias 28 de novembro e 02 de dezembro de 2026",
+ *              "dias 30 de dezembro de 2026 e 02 de janeiro de 2027"
+ *   interval:  "entre os dias 21 e 25 de março de 2026",
+ *              "entre os dias 28 de novembro e 02 de dezembro de 2026",
+ *              "entre os dias 30 de dezembro de 2026 e 02 de janeiro de 2027"
+ * `numeric`: every date as DD/MM/AAAA ("dias 04/12/2026 e 11/12/2026").
+ * Null without any day.
+ */
+export function courseDatesText(dates: CourseDates, format: 'long' | 'numeric' = 'long'): string | null {
+  if (dates.mode === 'interval') {
+    const [start, end] = compareDays(dates.start, dates.end) <= 0 ? [dates.start, dates.end] : [dates.end, dates.start];
+    if (sameDay(start, end)) return `dia ${format === 'numeric' ? numeric(start) : longPadded(start)}`;
+    if (format === 'numeric') return `entre os dias ${numeric(start)} e ${numeric(end)}`;
+    const [y1, m1, d1] = start;
+    const [y2, m2, d2] = end;
+    if (y1 !== y2) return `entre os dias ${longPadded(start)} e ${longPadded(end)}`;
+    if (m1 !== m2) return `entre os dias ${pad(d1)} de ${MONTHS[m1 - 1]} e ${pad(d2)} de ${MONTHS[m2 - 1]} de ${y2}`;
+    return `entre os dias ${pad(d1)} e ${pad(d2)} de ${MONTHS[m1 - 1]} de ${y1}`;
+  }
+  const days = [...dates.days].sort(compareDays).filter((d, i, all) => i === 0 || !sameDay(d, all[i - 1]));
+  if (days.length === 0) return null;
+  if (days.length === 1) return `dia ${format === 'numeric' ? numeric(days[0]) : longPadded(days[0])}`;
+  if (format === 'numeric') return `dias ${listPt(days.map(numeric))}`;
+  // grouped by year, then month: the month after its days, the year after its months
+  const years: { year: number; months: { month: number; days: number[] }[] }[] = [];
+  for (const [y, m, d] of days) {
+    let year = years[years.length - 1];
+    if (!year || year.year !== y) years.push((year = { year: y, months: [] }));
+    let month = year.months[year.months.length - 1];
+    if (!month || month.month !== m) year.months.push((month = { month: m, days: [] }));
+    month.days.push(d);
+  }
+  const phrase = years.map((y) => `${listPt(y.months.map((m) => `${listPt(m.days.map(pad))} de ${MONTHS[m.month - 1]}`))} de ${y.year}`);
+  return `dias ${listPt(phrase)}`;
+}
 
 function formatNumberText(value: string): string | null {
   const t = value.trim().replace(/\s/g, '');

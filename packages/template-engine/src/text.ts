@@ -13,6 +13,7 @@ import { IDENTITY, clean } from './geometry';
 import type { FontMetrics, FontProvider, FontRef } from './fonts';
 import { variantOf } from './fonts';
 import type { Paragraph, TextBox, TextContent, TextStyle, TextStyleOverride, TextWrap } from './schema';
+import { SENTENCE_CASE_VARIABLES } from './variables';
 
 const EPS = 1e-6;
 
@@ -149,6 +150,8 @@ function tokenize(paragraph: Paragraph, base: TextStyle, ctx: TextContext, style
   const items: Item[] = [];
   let lastStyle: ResolvedStyle | null = styles.resolve(base);
   const spacing = spacingOf(paragraph);
+  // the paragraph's text so far: a mid-sentence variable opening a sentence gets a capital
+  let before = '';
   for (const run of paragraph.runs) {
     const style = styles.resolve(base, run.style);
     if (!style) continue;
@@ -158,9 +161,13 @@ function tokenize(paragraph: Paragraph, base: TextStyle, ctx: TextContext, style
       const value = ctx.values[run.variable];
       if (value === undefined) styles.missingVariable(run.variable);
       text = value ?? `{${run.variable}}`;
+      if (value !== undefined && SENTENCE_CASE_VARIABLES.has(run.variable) && /(^|[.!?])\s*$/.test(before)) {
+        text = text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1);
+      }
     } else {
       text = run.text;
     }
+    before += text;
     for (const chunk of text.replace(/\r\n?/g, '\n').split(/(\s+)/)) {
       if (chunk === '') continue;
       if (/^\s+$/.test(chunk)) {

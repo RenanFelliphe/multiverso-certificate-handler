@@ -40,6 +40,9 @@
 //   PATCH /api/fonts/:id                        { active }
 //   GET   /api/fonts/:id/files                  signed links of each variant
 //   GET   /api/fonts/:id/files/:variant         the font file (the editor measures and shows with it)
+//   GET   /api/fonts/google?q=&category=&offset=  search the Google Fonts catalog (enabled: false without the key)
+//   GET   /api/fonts/google/preview?family=     the family name in its own font (small TTF)
+//   POST  /api/fonts/google                     { family } → imports it (its four variants, when it has them)
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { Multer } from 'multer';
@@ -71,7 +74,22 @@ import {
   updateTemplate,
 } from './service';
 import { certificateData } from './systemValues';
-import { assetFile, assetThumbnail, assetUrl, fontFile, fontFiles, getAsset, listAssets, listFonts, setFontActive, uploadAsset, uploadFont } from './uploads';
+import { GOOGLE_CATEGORIES, type GoogleFonts } from './googleFonts';
+import {
+  assetFile,
+  assetThumbnail,
+  assetUrl,
+  fontFile,
+  fontFiles,
+  getAsset,
+  importGoogleFont,
+  listAssets,
+  listFonts,
+  registeredFamilies,
+  setFontActive,
+  uploadAsset,
+  uploadFont,
+} from './uploads';
 
 /** Sends file bytes; assets and font files never change under the same id/path. */
 function sendFile(res: Response, file: { bytes: Uint8Array; mime: string }, cache = 'private, max-age=3600'): void {
@@ -100,7 +118,7 @@ const stringRecord = (value: unknown): Record<string, string> => {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)]));
 };
 
-export function templatesRouter(db: Db, store: FileStore, upload: Multer): Router {
+export function templatesRouter(db: Db, store: FileStore, upload: Multer, google: GoogleFonts | null = null): Router {
   const router = Router();
   const resources = dbResources(db, store);
 
@@ -367,6 +385,39 @@ export function templatesRouter(db: Db, store: FileStore, upload: Multer): Route
         if (file) files[variant] = file.buffer;
       }
       res.status(201).json(await uploadFont(db, store, userOf(req), req.body?.family, files));
+    })
+  );
+  router.get(
+    '/fonts/google',
+    wrap(async (req, res) => {
+      if (!google) {
+        res.json({ enabled: false, total: 0, items: [] });
+        return;
+      }
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : '';
+      const category = (GOOGLE_CATEGORIES as readonly string[]).includes(String(req.query.category)) ? String(req.query.category) : undefined;
+      const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0));
+      const [found, registered] = await Promise.all([google.search({ q, category, offset, limit: 30 }), registeredFamilies(db)]);
+      res.json({
+        enabled: true,
+        total: found.total,
+        items: found.items.map((f) => ({ ...f, registered: registered.has(f.family.toLowerCase()) })),
+      });
+    })
+  );
+  router.get(
+    '/fonts/google/preview',
+    wrap(async (req, res) => {
+      if (!google) throw new UserError('a busca no Google Fonts não está configurada', 503, 'not_configured');
+      const bytes = await google.preview(String(req.query.family ?? ''));
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.type('font/ttf').send(Buffer.from(bytes));
+    })
+  );
+  router.post(
+    '/fonts/google',
+    wrap(async (req, res) => {
+      res.status(201).json(await importGoogleFont(db, store, userOf(req), google, req.body));
     })
   );
   router.patch(

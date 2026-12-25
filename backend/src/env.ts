@@ -23,6 +23,8 @@ export interface Env {
   staleBatchDays: number;
   /** Address of the web interface (invite links land there); null = the owner's browser origin. */
   appUrl: string | null;
+  /** Google Fonts Developer API key (font search in the editor); null = search off. */
+  googleFontsApiKey: string | null;
 }
 
 const REQUIRED = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'DATABASE_URL'] as const;
@@ -71,5 +73,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     jobRetentionDays: positiveNumber(source, 'JOB_RETENTION_DAYS', 7),
     staleBatchDays: positiveNumber(source, 'BATCH_STALE_DAYS', 7),
     appUrl: appUrl(source),
+    googleFontsApiKey: source.GOOGLE_FONTS_API_KEY?.trim() || null,
   };
 }

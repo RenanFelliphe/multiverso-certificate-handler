@@ -15,12 +15,13 @@
 // narrower than it. Its color picker and variable menu are Popovers, over
 // everything.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { variantOf, type TemplateDocument, type TextContent, type TextStyle } from "@certificados/template-engine";
 import { ColorPicker } from "./ColorPicker";
-import { FontUploadDialog } from "./dialogs";
-import { cssFamily, resources } from "./resources";
+import { FontPicker } from "./FontPicker";
+import { FontSizeField } from "./FontSizeField";
+import { resources } from "./resources";
 import { DEFAULT_PARAGRAPH, appendVariable, applyWholeStyle, type ParagraphProps } from "./richText";
 import { VariableMenu } from "./VariableMenu";
 
@@ -115,7 +116,6 @@ function FormatBarView({
 } & BarBox) {
   // reads the mutable resource cache: React Compiler must not memoize it
   "use no memo";
-  const [uploading, setUploading] = useState(false);
   const family = resources.familyOf(state.family);
   const has = (bold: boolean, italic: boolean) => Boolean(family?.variants[variantOf(bold, italic)]);
   const { setStyle } = actions;
@@ -153,62 +153,19 @@ function FormatBarView({
         if (tag !== "SELECT" && tag !== "INPUT") e.preventDefault();
       }}
     >
-      <select
-        aria-label="Fonte"
-        className="h-7 max-w-36 rounded-md border border-ink-200 px-1 text-xs"
-        value={family?.family ?? state.family}
-        onFocus={() => resources.fontFamilies.forEach((f) => void resources.ensureFonts([{ family: f.family, variant: "regular" }]))}
-        onChange={(e) => {
-          if (e.target.value === "__upload") return setUploading(true);
-          const name = e.target.value;
-          void resources.ensureFamily(name);
+      <FontPicker
+        variant="bar"
+        family={state.family}
+        onDialogClose={actions.refocus}
+        onChange={(name) => {
           const f = resources.familyOf(name);
           // keep only the styles the new family has
           const bold = state.bold && Boolean(f?.variants[variantOf(true, state.italic)]);
           const italic = state.italic && Boolean(f?.variants[variantOf(bold, true)]);
           setStyle({ fontFamily: name, ...(bold !== state.bold ? { bold } : {}), ...(italic !== state.italic ? { italic } : {}) });
         }}
-      >
-        {!family && <option value={state.family}>{state.family} (não cadastrada)</option>}
-        {resources.fontFamilies
-          .filter((f) => f.active || f.family === family?.family)
-          .map((f) => (
-            <option key={f.id} value={f.family} style={{ fontFamily: `"${cssFamily(f.family)}"` }}>
-              {f.family}
-            </option>
-          ))}
-        <option value="__upload">+ Adicionar fonte…</option>
-      </select>
-      {uploading && (
-        <FontUploadDialog
-          onClose={() => {
-            setUploading(false);
-            actions.refocus?.();
-          }}
-          onDone={(name) => {
-            setUploading(false);
-            void resources.ensureFamily(name);
-            setStyle({ fontFamily: name });
-          }}
-        />
-      )}
-      <input
-        aria-label="Tamanho"
-        type="number"
-        min={1}
-        max={400}
-        step={0.5}
-        className="h-7 w-14 rounded-md border border-ink-200 px-1 text-xs"
-        key={state.size}
-        defaultValue={state.size}
-        onBlur={(e) => {
-          const n = Number(e.target.value);
-          if (n >= 1 && n <= 400 && n !== state.size) setStyle({ fontSize: n });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-        }}
       />
+      <FontSizeField variant="bar" value={state.size} onChange={(fontSize) => setStyle({ fontSize })} />
       <ColorPicker label="Cor do texto" size="h-7 shrink-0" color={state.color} onChange={(color) => color && setStyle({ color })} templateColors={templateColors} />
       <span className="mx-0.5 h-5 w-px bg-ink-200" />
       <button type="button" title="Negrito (Ctrl+B)" className={btn(state.bold)} disabled={!state.bold && !has(true, state.italic)} onClick={() => setStyle({ bold: !state.bold })}>

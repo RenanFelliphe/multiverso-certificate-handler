@@ -241,6 +241,38 @@ export async function fontBytes(id: string, variant: FontVariant): Promise<Array
   return (await request(`/api/fonts/${id}/files/${variant}`)).arrayBuffer();
 }
 
+/** A family of the Google Fonts catalog (backend/src/templates/googleFonts.ts). */
+export interface GoogleFontView {
+  family: string;
+  category: string;
+  variants: Record<FontVariant, boolean>;
+  /** Already in the system (same name). */
+  registered: boolean;
+}
+
+export const GOOGLE_CATEGORIES: Record<string, string> = {
+  "sans-serif": "Sem serifa",
+  serif: "Com serifa",
+  display: "Decorativa",
+  handwriting: "Manuscrita",
+  monospace: "Monoespaçada",
+};
+
+/** Search in Google Fonts; `enabled: false` when the API has no key. */
+export function searchGoogleFonts(q: string, category: string, offset = 0): Promise<{ enabled: boolean; total: number; items: GoogleFontView[] }> {
+  const params = new URLSearchParams({ q, offset: String(offset) });
+  if (category) params.set("category", category);
+  return json(`/api/fonts/google?${params}`);
+}
+
+export async function googleFontPreview(family: string): Promise<ArrayBuffer> {
+  return (await request(`/api/fonts/google/preview?family=${encodeURIComponent(family)}`)).arrayBuffer();
+}
+
+export function importGoogleFont(family: string): Promise<FontView> {
+  return json("/api/fonts/google", jsonBody("POST", { family }));
+}
+
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }

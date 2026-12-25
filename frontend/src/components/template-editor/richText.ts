@@ -12,9 +12,16 @@
 // (Shift+Enter) are "\n" inside a text run, as the engine reads them.
 
 import { Mark, Node, mergeAttributes, type JSONContent } from "@tiptap/core";
+import Bold from "@tiptap/extension-bold";
+import Document from "@tiptap/extension-document";
+import HardBreak from "@tiptap/extension-hard-break";
+import Italic from "@tiptap/extension-italic";
 import Paragraph from "@tiptap/extension-paragraph";
+import Strike from "@tiptap/extension-strike";
+import Text from "@tiptap/extension-text";
+import Underline from "@tiptap/extension-underline";
 import type { Paragraph as TemplateParagraph, Run, TextContent, TextStyle, TextStyleOverride } from "@certificados/template-engine";
-import { cssFamily } from "./resources";
+import { cssFamily, resources } from "./resources";
 
 export type ParagraphProps = Omit<TemplateParagraph, "runs">;
 
@@ -27,9 +34,18 @@ export const TplParagraph = Paragraph.extend({
       tpl: {
         default: null,
         keepOnSplit: true,
+        // copied and pasted (between texts, other tabs): read back from data-tpl
+        parseHTML: (el: HTMLElement) => {
+          try {
+            return el.dataset.tpl ? (JSON.parse(el.dataset.tpl) as ParagraphProps) : null;
+          } catch {
+            return null;
+          }
+        },
         renderHTML: (attrs: { tpl?: ParagraphProps | null }) => {
           const p = { ...DEFAULT_PARAGRAPH, ...(attrs.tpl ?? {}) };
           return {
+            ...(attrs.tpl ? { "data-tpl": JSON.stringify(attrs.tpl) } : {}),
             style: [
               `text-align:${p.align}`,
               `text-indent:${p.indentFirstLine}px`,
@@ -47,13 +63,32 @@ export const TplParagraph = Paragraph.extend({
 });
 
 /** Font family, size and color of a stretch of text (null = the base style's). */
+//
+// Copied, it carries its values in data-* attributes, read back when pasted
+// in another text. Text pasted from elsewhere (a page, Word) keeps what the
+// template can have: a registered font, the size and the color; a font the
+// system doesn't have is left out (the text takes the base font).
 export const TplStyle = Mark.create({
   name: "tplStyle",
   addAttributes() {
-    return { fontFamily: { default: null }, fontSize: { default: null }, color: { default: null } };
+    return {
+      fontFamily: { default: null, parseHTML: (el: HTMLElement) => el.dataset.fontFamily || externalFamily(el.style.fontFamily) },
+      fontSize: { default: null, parseHTML: (el: HTMLElement) => (el.dataset.fontSize ? Number(el.dataset.fontSize) : externalSize(el.style.fontSize)) },
+      color: { default: null, parseHTML: (el: HTMLElement) => el.dataset.color || externalColor(el.style.color) },
+    };
   },
   parseHTML() {
-    return [{ tag: "span[data-tpl-style]" }];
+    return [
+      { tag: "span[data-tpl-style]" },
+      {
+        tag: "span[style]",
+        // from elsewhere: only when it brings something the template can keep
+        getAttrs: (el) => {
+          const s = (el as HTMLElement).style;
+          return externalFamily(s.fontFamily) || externalSize(s.fontSize) || externalColor(s.color) ? null : false;
+        },
+      },
+    ];
   },
   renderHTML({ HTMLAttributes }) {
     const { fontFamily, fontSize, color, ...rest } = HTMLAttributes as Record<string, string | number | null>;
@@ -64,9 +99,44 @@ export const TplStyle = Mark.create({
     ]
       .filter(Boolean)
       .join(";");
-    return ["span", mergeAttributes(rest, { "data-tpl-style": "", style }), 0];
+    const data = {
+      ...(fontFamily ? { "data-font-family": String(fontFamily) } : {}),
+      ...(fontSize ? { "data-font-size": String(fontSize) } : {}),
+      ...(color ? { "data-color": String(color) } : {}),
+    };
+    return ["span", mergeAttributes(rest, { "data-tpl-style": "", ...data, style }), 0];
   },
 });
+
+/** A CSS font-family list → the first registered family (canonical name), or null. */
+export function externalFamily(css: string): string | null {
+  if (!css) return null;
+  for (const raw of css.split(",")) {
+    const name = raw.trim().replace(/^["']|["']$/g, "").replace(/^tpl /, "");
+    const known = name && resources.familyOf(name);
+    if (known) return known.family;
+  }
+  return null;
+}
+
+/** A CSS size in pt or px → points (the template's unit), or null (em, %, keywords). */
+export function externalSize(css: string): number | null {
+  const m = /^([\d.]+)(pt|px)$/.exec(css.trim());
+  if (!m) return null;
+  const pt = m[2] === "pt" ? Number(m[1]) : Number(m[1]) * 0.75;
+  const rounded = Math.round(pt * 2) / 2;
+  return rounded >= 1 && rounded <= 400 ? rounded : null;
+}
+
+/** A CSS color (the browser gives rgb()/rgba()) → #rrggbb, or null (transparent, unknown). */
+export function externalColor(css: string): string | null {
+  if (!css) return null;
+  if (/^#[0-9a-f]{6}$/i.test(css)) return css.toLowerCase();
+  const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+%?))?\s*\)$/.exec(css.trim());
+  if (!m) return null;
+  if (m[4] !== undefined && parseFloat(m[4]) === 0) return null;
+  return `#${[m[1], m[2], m[3]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`;
+}
 
 /** A variable tag: atom inline node with the variable name. */
 export const VariableNode = Node.create({
@@ -88,6 +158,9 @@ export const VariableNode = Node.create({
     return `{${node.attrs.name}}`;
   },
 });
+
+/** The text editor's schema (also reads pasted HTML: clipboard.ts). */
+export const TEXT_EXTENSIONS = [Document, TplParagraph, Text, Bold, Italic, Underline, Strike, HardBreak, TplStyle, VariableNode];
 
 // ---------------------------------------------------------------------
 // Conversion

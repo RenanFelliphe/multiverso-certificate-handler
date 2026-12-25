@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { documentSchema, type TemplateDocument } from './schema';
-import { checkVariables, formatValue, longPeriod, requiredColumns, resolveVariables, usedVariables } from './variables';
+import { checkVariables, courseDatesText, formatValue, longPeriod, requiredColumns, resolveVariables, usedVariables } from './variables';
 
 /** A document whose single text uses `placed` variables, with `variables` defined. */
 function doc(placed: string[], variables: unknown[] = [], extra: Record<string, unknown> = {}): TemplateDocument {
@@ -125,6 +125,33 @@ describe('formatos', () => {
     assert.equal(longPeriod([2026, 10, 28], [2026, 11, 3]), '28 de outubro a 3 de novembro de 2026');
     assert.equal(longPeriod([2026, 12, 28], [2027, 1, 3]), '28 de dezembro de 2026 a 3 de janeiro de 2027');
     assert.equal(longPeriod([2026, 11, 5], [2026, 11, 5]), '5 de novembro de 2026');
+  });
+
+  it('data/duração por dias', () => {
+    const days = (...d: [number, number, number][]) => courseDatesText({ mode: 'days', days: d });
+    assert.equal(days([2026, 1, 17]), 'dia 17 de janeiro de 2026');
+    assert.equal(days([2026, 12, 18], [2026, 12, 4], [2026, 12, 11]), 'dias 04, 11 e 18 de dezembro de 2026');
+    assert.equal(days([2026, 11, 28], [2026, 12, 2]), 'dias 28 de novembro e 02 de dezembro de 2026');
+    assert.equal(days([2026, 11, 25], [2026, 11, 28], [2026, 12, 2], [2026, 12, 5]), 'dias 25 e 28 de novembro e 02 e 05 de dezembro de 2026');
+    assert.equal(days([2026, 12, 30], [2027, 1, 2]), 'dias 30 de dezembro de 2026 e 02 de janeiro de 2027');
+    assert.equal(days([2026, 3, 4], [2026, 3, 4]), 'dia 04 de março de 2026');
+    assert.equal(days(), null);
+    assert.equal(
+      courseDatesText({ mode: 'days', days: [[2026, 12, 4], [2026, 12, 11], [2026, 12, 18]] }, 'numeric'),
+      'dias 04/12/2026, 11/12/2026 e 18/12/2026'
+    );
+    assert.equal(courseDatesText({ mode: 'days', days: [[2026, 1, 17]] }, 'numeric'), 'dia 17/01/2026');
+  });
+
+  it('data/duração por intervalo', () => {
+    const interval = (start: [number, number, number], end: [number, number, number], format?: 'long' | 'numeric') =>
+      courseDatesText({ mode: 'interval', start, end }, format);
+    assert.equal(interval([2026, 3, 21], [2026, 3, 25]), 'entre os dias 21 e 25 de março de 2026');
+    assert.equal(interval([2026, 11, 28], [2026, 12, 2]), 'entre os dias 28 de novembro e 02 de dezembro de 2026');
+    assert.equal(interval([2026, 12, 30], [2027, 1, 2]), 'entre os dias 30 de dezembro de 2026 e 02 de janeiro de 2027');
+    assert.equal(interval([2026, 3, 25], [2026, 3, 21]), 'entre os dias 21 e 25 de março de 2026');
+    assert.equal(interval([2026, 1, 17], [2026, 1, 17]), 'dia 17 de janeiro de 2026');
+    assert.equal(interval([2026, 3, 21], [2026, 3, 25], 'numeric'), 'entre os dias 21/03/2026 e 25/03/2026');
   });
 });
 

@@ -15,17 +15,11 @@
 
 import { useEffect, useRef } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import Document from "@tiptap/extension-document";
-import Text from "@tiptap/extension-text";
-import Bold from "@tiptap/extension-bold";
-import Italic from "@tiptap/extension-italic";
-import Underline from "@tiptap/extension-underline";
-import Strike from "@tiptap/extension-strike";
-import HardBreak from "@tiptap/extension-hard-break";
 import type { Matrix, TemplateDocument, TextBoxOptions, TextContent, TextStyle } from "@certificados/template-engine";
+import { readTextClipboard, rebaseContent, selectionContent } from "./clipboard";
 import { EditorFormatBar, barPosition } from "./FormatBar";
 import { cssFamily, resources } from "./resources";
-import { TplParagraph, TplStyle, VariableNode, fromTipTap, toTipTap } from "./richText";
+import { TEXT_EXTENSIONS, fromTipTap, toTipTap } from "./richText";
 import type { EditorStore, TextEditing } from "./store";
 
 export function TextEditor({
@@ -69,6 +63,7 @@ export function TextEditor({
   const changeRef = useRef(onChange);
   const pastedRef = useRef(false);
   const doneRef = useRef(onDone);
+  const editorRef = useRef<Editor | null>(null);
   useEffect(() => {
     changeRef.current = onChange;
     doneRef.current = onDone;
@@ -76,14 +71,22 @@ export function TextEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [Document, TplParagraph, Text, Bold, Italic, Underline, Strike, HardBreak, TplStyle, VariableNode],
+    extensions: TEXT_EXTENSIONS,
     content: toTipTap(content),
     autofocus: "end",
     editorProps: {
       attributes: { class: "tpl-text-editor outline-none", spellcheck: "false" },
-      handlePaste: () => {
+      handlePaste: (_view, event) => {
         pastedRef.current = true;
-        return false; // TipTap pastes it; onUpdate reports it as pasted
+        // a stretch copied from a text of this editor keeps the look it had
+        const copied = readTextClipboard(event.clipboardData);
+        if (!copied) return false; // TipTap pastes it; onUpdate reports it as pasted
+        const json = toTipTap(rebaseContent(copied, baseRef.current.style)).content ?? [];
+        // one paragraph goes into the current one; more split it
+        const insert = json.length === 1 ? (json[0].content ?? []) : json;
+        if (!editorRef.current) return false;
+        editorRef.current.commands.insertContent(insert);
+        return true;
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Escape") {
@@ -101,6 +104,9 @@ export function TextEditor({
       changeRef.current(next, pasted);
     },
   });
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
 
   // an outside change (panel, undo): the editor takes the new content
   useEffect(() => {
@@ -113,13 +119,13 @@ export function TextEditor({
     editor.commands.setContent(toTipTap(content), { emitUpdate: false });
     const max = editor.state.doc.content.size;
     editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to, max) });
-    publish(store, elementId, editor, baseRef.current.style);
+    publish(store, elementId, editor, baseRef.current.style, () => baseRef.current);
   }, [content, editor, store, elementId]);
 
   // the selection, for the properties panel
   useEffect(() => {
     if (!editor) return;
-    const update = () => publish(store, elementId, editor, baseRef.current.style);
+    const update = () => publish(store, elementId, editor, baseRef.current.style, () => baseRef.current);
     update();
     editor.on("transaction", update);
     return () => {
@@ -189,7 +195,7 @@ export function TextEditor({
 const contentKey = (c: TextContent) => JSON.stringify([c.style, c.verticalAlign, c.paragraphs]);
 
 /** The selection's effective style and the commands, for the panel. */
-function publish(store: EditorStore, elementId: string, editor: Editor, base: TextStyle) {
+function publish(store: EditorStore, elementId: string, editor: Editor, base: TextStyle, baseContent: () => TextContent) {
   const marks = (editor.getAttributes("tplStyle") ?? {}) as { fontFamily?: string | null; fontSize?: number | null; color?: string | null };
   const style: TextStyle = {
     fontFamily: marks.fontFamily || base.fontFamily,
@@ -205,6 +211,7 @@ function publish(store: EditorStore, elementId: string, editor: Editor, base: Te
     empty: editor.state.selection.empty,
     style,
     apply: (patch) => applyToSelection(editor, base, patch),
+    copy: () => selectionContent(editor, baseContent()),
   };
   store.set({ textEditing });
 }

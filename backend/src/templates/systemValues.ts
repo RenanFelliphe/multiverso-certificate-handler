@@ -2,7 +2,7 @@
 // Values of the system variables (docs/templates/design.md §9.1), from a
 // standalone-tool student or from a certificate in the database.
 
-import { longDate, longPeriod, parseDateValue } from '@certificados/template-engine';
+import { courseDatesText, longDate, longPeriod, parseDateValue, type CourseDates, type DateParts } from '@certificados/template-engine';
 import type { Db } from '../db';
 import { UserError } from '../errors';
 import type { Student } from '../types';
@@ -24,6 +24,11 @@ function long(value: Date | string | null): string | null {
   return parsed ? longDate(parsed) : null;
 }
 
+/** Today in Brasília (yyyy-mm-dd): the day a batch is generated is the issue date. */
+export function todayInBrazil(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
 const hoursText = (hours: number) => hours.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
 /** Standalone tool (no database): the CSV already brings everything printed. */
@@ -33,6 +38,7 @@ export function studentSystemValues(student: Student): SystemValues {
     curso: student.course,
     carga_horaria: String(student.hours),
     data_conclusao: student.completionDate,
+    data_emissao: long(todayInBrazil()),
     aluno_email: student.email ?? null,
   };
 }
@@ -54,10 +60,25 @@ export interface CertificateFacts {
     name: string;
     startsOn: string;
     endsOn: string;
+    /** "days": the class days (yyyy-mm-dd); "interval": startsOn–endsOn. */
+    dateMode: 'interval' | 'days';
+    classDays: string[];
     city: string | null;
     modality: string;
     instructors: string | null;
   };
+}
+
+/** The edition's dates for {edicao_data}: its class days, or its interval. */
+function courseDatesOf(edition: CertificateFacts['edition']): CourseDates | null {
+  const parse = (v: string) => parseDateValue(v.slice(0, 10)) as DateParts | null;
+  if (edition.dateMode === 'days') {
+    const days = edition.classDays.map(parse).filter((d): d is DateParts => d !== null);
+    return days.length ? { mode: 'days', days } : null;
+  }
+  const start = parse(edition.startsOn);
+  const end = parse(edition.endsOn);
+  return start && end ? { mode: 'interval', start, end } : null;
 }
 
 /**
@@ -69,6 +90,7 @@ export interface CertificateFacts {
 export function systemValuesOf(facts: CertificateFacts, { preview = false } = {}): SystemValues {
   const start = parseDateValue(facts.edition.startsOn.slice(0, 10));
   const end = parseDateValue(facts.edition.endsOn.slice(0, 10));
+  const dates = courseDatesOf(facts.edition);
   const year = facts.completionDate.slice(0, 4);
   return {
     nome: facts.studentName,
@@ -81,6 +103,10 @@ export function systemValuesOf(facts: CertificateFacts, { preview = false } = {}
     edicao_inicio: long(facts.edition.startsOn),
     edicao_fim: long(facts.edition.endsOn),
     edicao_periodo: start && end ? longPeriod(start, end) : null,
+    edicao_data: dates && courseDatesText(dates, 'long'),
+    edicao_data_numerica: dates && courseDatesText(dates, 'numeric'),
+    // a batch freezes the values it printed: this is the day it was generated
+    data_emissao: long(todayInBrazil()),
     edicao_cidade: facts.edition.city,
     edicao_modalidade: MODALITY_LABELS[facts.edition.modality] ?? facts.edition.modality,
     edicao_instrutores: facts.edition.instructors,
@@ -104,6 +130,8 @@ interface CertificateRow {
   edition_name: string;
   starts_on: Date | string;
   ends_on: Date | string;
+  date_mode: 'interval' | 'days';
+  class_days: string[] | null;
   edition_city: string | null;
   modality: string;
   instructors: string | null;
@@ -123,7 +151,7 @@ export async function certificatesData(db: Db, ids: string[], { preview = false 
     `select v.id, v.student_name, v.student_email, s.city as student_city, s.state as student_state,
             v.course_name, v.effective_hours::float8 as effective_hours, v.completion_date,
             v.verification_code, v.registration_label, v.edition_name,
-            e.starts_on, e.ends_on, e.city as edition_city, e.modality, e.instructors, v.source_data
+            e.starts_on, e.ends_on, e.date_mode, e.class_days::text[] as class_days, e.city as edition_city, e.modality, e.instructors, v.source_data
        from public.certificates_overview v
        join public.students s on s.id = v.student_id
        join public.editions e on e.id = v.edition_id
@@ -146,6 +174,8 @@ export async function certificatesData(db: Db, ids: string[], { preview = false 
         name: row.edition_name,
         startsOn: isoText(row.starts_on)!,
         endsOn: isoText(row.ends_on)!,
+        dateMode: row.date_mode,
+        classDays: row.class_days ?? [],
         city: row.edition_city,
         modality: row.modality,
         instructors: row.instructors,

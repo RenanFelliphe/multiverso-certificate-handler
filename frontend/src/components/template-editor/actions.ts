@@ -34,11 +34,13 @@ import {
   type TableElement,
   type TemplateDocument,
   type TextBox,
+  type TextContent,
   type TextContext,
 } from "@certificados/template-engine";
 import type { AssetView } from "@/lib/templates";
 import { resources } from "./resources";
 import { newId, type EditorStore } from "./store";
+import { displayValues } from "./useLayout";
 
 /** Changes the paper size of every page; warns about items left outside it. */
 export function setPageSize(store: EditorStore, pageSize: TemplateDocument["pageSize"]) {
@@ -106,7 +108,8 @@ export function addElement(store: EditorStore, make: (center: { x: number; y: nu
 }
 
 export const makeText = (c: { x: number; y: number }): Element => ({
-  ...common("Texto", c.x - 150, c.y - 20, 300, 40),
+  // no name: the layers show the text's content until it is renamed there
+  ...common("", c.x - 150, c.y - 20, 300, 40),
   type: "text",
   style: { ...DEFAULT_STYLE },
   verticalAlign: "top",
@@ -442,4 +445,17 @@ export function pastePayload(store: EditorStore, text: string): boolean {
   store.commit(next, { selection: copies.map((c) => c.id) });
   if (missing.length) store.notify(`Variáveis trazidas junto: ${missing.map((v) => `{${v.name}}`).join(", ")}`);
   return true;
+}
+
+/**
+ * Text pasted on the page (clipboard.ts): a new text element, centered,
+ * with the content's look; no wider than the page.
+ */
+export function pasteText(store: EditorStore, content: TextContent) {
+  const { doc } = store.getState();
+  const { width } = pageDimensions(doc);
+  addElement(store, (c) => {
+    const el = { ...makeText(c), style: content.style, verticalAlign: content.verticalAlign, paragraphs: content.paragraphs } as TextEl;
+    return limitTextWidth(el, width, { fonts: resources.provider, values: displayValues(doc) });
+  });
 }

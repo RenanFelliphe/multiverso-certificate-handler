@@ -463,8 +463,15 @@ export async function analyzeImport(
   const templates = await editionTemplates(db, chosenIds);
   const editionInfo = new Map(
     (
-      await db.query<{ id: string; city: string | null; modality: string; instructors: string | null }>(
-        'select id, city, modality, instructors from public.editions where id = any($1::uuid[])',
+      await db.query<{
+        id: string;
+        city: string | null;
+        modality: string;
+        instructors: string | null;
+        date_mode: 'interval' | 'days';
+        class_days: string[] | null;
+      }>(
+        'select id, city, modality, instructors, date_mode, class_days::text[] as class_days from public.editions where id = any($1::uuid[])',
         [chosenIds]
       )
     ).map((e) => [e.id, e])
@@ -877,6 +884,8 @@ export async function analyzeImport(
           name: edition.name,
           startsOn: edition.startsOn,
           endsOn: edition.endsOn,
+          dateMode: info?.date_mode ?? 'interval',
+          classDays: info?.class_days ?? [],
           city: info?.city ?? null,
           modality: info?.modality ?? '',
           instructors: info?.instructors ?? null,

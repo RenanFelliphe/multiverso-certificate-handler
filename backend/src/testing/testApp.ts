@@ -10,6 +10,7 @@ import { memoryFileStore } from '../fileStore';
 import { createJobEngine, type JobHandler } from '../jobs/engine';
 import { dbJobRepository } from '../jobs/repository';
 import { createApp, jobHandlers } from '../server';
+import type { GoogleFonts } from '../templates/googleFonts';
 import { dbRunRecorder } from '../tools/history';
 import type { UserDirectory } from '../settings/users';
 import { createTestDb, type TestDb } from './testDb';
@@ -64,7 +65,7 @@ function fakeDirectory(db: TestDb): FakeDirectory {
 }
 
 export async function startTestApp(
-  options: { now?: () => number; chunk?: number; handlers?: JobHandler<never>[]; rateLimitPerMinute?: number } = {}
+  options: { now?: () => number; chunk?: number; handlers?: JobHandler<never>[]; rateLimitPerMinute?: number; googleFonts?: GoogleFonts } = {}
 ): Promise<TestApp> {
   const db = await createTestDb();
   const store = memoryFileStore();
@@ -99,6 +100,7 @@ export async function startTestApp(
     toolFiles: store,
     users: directory,
     appUrl: 'http://app.teste.local',
+    googleFonts: options.googleFonts ?? null,
   });
 
   const server: Server = await new Promise((resolve) => {

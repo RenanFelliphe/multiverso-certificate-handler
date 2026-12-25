@@ -82,9 +82,18 @@ export const ICONS = {
 
 const TYPE_LABEL: Record<Element["type"], string> = { text: "Texto", image: "Imagem", line: "Linha", ellipse: "Elipse", polygon: "Polígono", table: "Tabela", group: "Grupo" };
 
+/**
+ * A text's name follows its first 50 characters until it is renamed in the
+ * layers. "Texto" counts as no name: texts made before this rule were
+ * born with it.
+ */
+function namedByHand(el: Element): boolean {
+  return Boolean(el.name) && !(el.type === "text" && el.name === "Texto");
+}
+
 export function elementLabel(el: Element): string {
+  if (el.type === "text" && !namedByHand(el)) return plainText(el).slice(0, 50) || "Texto";
   if (el.name) return el.name;
-  if (el.type === "text") return plainText(el).slice(0, 40) || "Texto";
   return TYPE_LABEL[el.type];
 }
 
@@ -312,13 +321,19 @@ export function LayersPanel({ store }: { store: EditorStore }) {
           {renaming === el.id ? (
             <input
               autoFocus
-              defaultValue={el.name}
+              defaultValue={elementLabel(el)}
               maxLength={120}
               className="min-w-0 flex-1 rounded border border-ink-200 px-1"
               onClick={(e) => e.stopPropagation()}
+              onFocus={(e) => e.target.select()}
               onBlur={(e) => {
-                const name = e.target.value.trim();
-                if (name !== el.name) store.commitPage((p) => updateElements(p, [el.id], (x) => ({ ...x, name })));
+                const typed = e.target.value.trim();
+                // left as it was: nothing changes (a text keeps following its content);
+                // emptied: the name goes back to the default (a text's content)
+                if (typed !== elementLabel(el)) {
+                  const name = typed;
+                  if (name !== el.name) store.commitPage((p) => updateElements(p, [el.id], (x) => ({ ...x, name })));
+                }
                 setRenaming(null);
               }}
               onKeyDown={(e) => {
